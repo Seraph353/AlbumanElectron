@@ -6,7 +6,7 @@ const { appdataBase, log } = require('./util');
 const tags = require('./tags');
 const lyrics = require('./lyrics');
 
-const CACHE_VERSION = 3;
+const CACHE_VERSION = 4;
 const SCANNER_EXTS = new Set(['.mp3', '.flac', '.m4a', '.aac', '.wma', '.ogg', '.opus', '.wav']);
 const ALBUM_ART_NAMES = [
   'folder.jpg', 'folder.png', 'folder.jpeg', 'cover.jpg', 'cover.png',
@@ -139,6 +139,18 @@ async function scanLibrary(root) {
       .filter(e => { try { return e.isDirectory(); } catch { return false; } });
   } catch { return []; }
   const artistNames = sortByLower(artistEntries.map(e => e.name));
+  // Incremental rescan: reuse the cached album (tracks + tag payloads) when
+  // the album folder's signature is unchanged, instead of re-reading every
+  // file's tags. Only new/changed albums pay the full scan cost.
+  const cached = readCachePayload();
+  const cachedAlbums = new Map();
+  if (cached && String(cached.root) === String(root) && cached.cache_version === CACHE_VERSION) {
+    for (const a of (cached.artists || [])) {
+      for (const b of (a.albums || [])) {
+        if (b && b.folder) cachedAlbums.set(b.folder, b);
+      }
+    }
+  }
   const artists = [];
   for (const aname of artistNames) {
     const afolder = path.join(String(root), aname);
@@ -155,6 +167,14 @@ async function scanLibrary(root) {
       const files = audioFilesIn(bfolder);
       if (!files.length) continue;
       const art = findAlbumArt(bfolder);
+      const cachedB = cachedAlbums.get(bfolder);
+      if (cachedB && signatureMatches(cachedB.sig, folderSignature(bfolder))) {
+        albums.push({
+          name: bname, folder: bfolder, artist: aname, art_file: art,
+          tracks: (cachedB.tracks || []).map(t => trackFromPayload(t, instrSet)),
+        });
+        continue;
+      }
       const tracks = [];
       for (const f of files) {
         let info = null;
@@ -223,6 +243,34 @@ function agreesOn(album, key) {
 
 // ---- cache ----
 function cachePath() { return path.join(appdataBase(), 'library_cache.json'); }
+// Raw cache JSON regardless of staleness — input for incremental rescans.
+function readCachePayload() {
+  try {
+    const d = JSON.parse(fs.readFileSync(cachePath(), 'utf8'));
+    if (d && typeof d === 'object' && !Array.isArray(d)) return d;
+  } catch {}
+  return null;
+}
+function signatureMatches(a, b) {
+  return Array.isArray(a) && Array.isArray(b) && a.length === 3 && b.length === 3
+    && a[0] === b[0] && Math.abs(a[1] - b[1]) <= 1e-6 && a[2] === b[2];
+}
+// Cached track payload -> runtime track (shared by loadLibraryCache and the
+// incremental rescan path in scanLibrary).
+function trackFromPayload(t, instrSet) {
+  let info = t.tags ? tags.fromPayload(t.path, t.tags) : null;
+  if (info && info.backend == null && info.error == null) {
+    info = tags.makeTagInfo(t.path, null, info.values, info.pictures, info.lyrics, info.lyrics_synced, info.duration, 'not scanned yet');
+  }
+  const key = lyrics.instrumentalKey(t.title, t.artist);
+  return {
+    index_num: t.index_num, title: t.title, artist: t.artist, album: t.album,
+    duration: t.duration, path: t.path, lrc_path: t.lrc_path, lrc_synced: t.lrc_synced,
+    instrumental: !!(key && instrSet.has(key)),
+    pending_lyrics: null, pending_source: null, pending_url: null,
+    tags: info,
+  };
+}
 function folderSignature(root) {
   const artNames = new Set([...ALBUM_ART_NAMES, ...ARTIST_ART_NAMES].map(s => s.toLowerCase()));
   let count = 0, newest = 0.0;
@@ -262,6 +310,7 @@ async function saveLibraryCache(root, artists, signature) {
       name: a.name, folder: a.folder, art_file: a.art_file,
       albums: (a.albums || []).map(b => ({
         name: b.name, folder: b.folder, artist: b.artist, art_file: b.art_file,
+        sig: folderSignature(b.folder),
         tracks: (b.tracks || []).map(t => ({
           index_num: t.index_num, title: t.title, artist: t.artist, album: t.album,
           duration: t.duration, path: t.path, lrc_path: t.lrc_path, lrc_synced: t.lrc_synced,
@@ -283,29 +332,14 @@ function loadLibraryCache(root) {
     if (String(data.root) !== String(root)) return null;
     if (data.cache_version !== CACHE_VERSION) return null;
     if (!Array.isArray(data.signature) || data.signature.length !== 3) return null;
-    const fresh = folderSignature(root);
-    if (fresh[0] !== data.signature[0] || Math.abs(fresh[1] - data.signature[1]) > 1e-6
-      || fresh[2] !== data.signature[2]) return null;
+    if (!signatureMatches(folderSignature(root), data.signature)) return null;
     let instrSet = new Set();
     try { instrSet = lyrics.instrumentalSet(); } catch {}
     const artists = (data.artists || []).map(a => ({
       name: a.name, folder: a.folder, art_file: a.art_file || null,
       albums: (a.albums || []).map(b => ({
         name: b.name, folder: b.folder, artist: b.artist, art_file: b.art_file || null,
-        tracks: (b.tracks || []).map(t => {
-          let info = t.tags ? tags.fromPayload(t.path, t.tags) : null;
-          if (info && info.backend == null && info.error == null) {
-            info = tags.makeTagInfo(t.path, null, info.values, info.pictures, info.lyrics, info.lyrics_synced, info.duration, 'not scanned yet');
-          }
-          const key = lyrics.instrumentalKey(t.title, t.artist);
-          return {
-            index_num: t.index_num, title: t.title, artist: t.artist, album: t.album,
-            duration: t.duration, path: t.path, lrc_path: t.lrc_path, lrc_synced: t.lrc_synced,
-            instrumental: !!(key && instrSet.has(key)),
-            pending_lyrics: null, pending_source: null, pending_url: null,
-            tags: info,
-          };
-        }),
+        tracks: (b.tracks || []).map(t => trackFromPayload(t, instrSet)),
       })),
     }));
     return artists;

@@ -949,15 +949,15 @@ async function renderSpectrogram(filePath, durationSec = 0, width = 720, height 
     const step = Math.max(1, Math.floor((totalSamples - SPEC.fft) / (width - 1)));
     const H = hann(SPEC.fft);
     const binHz = SPEC.rate / SPEC.fft;
-    // decode in batches (64 columns)
-    const cols = [];
+    // Decode the whole span once and window it in memory: one ffmpeg call
+    // for the entire spectrogram instead of one per pixel column.
+    const pcm = decodeWindow(filePath, start, useSpan);
     let peak = 0;
     const colMags = [];
     for (let x = 0; x < width; x++) {
-      const at = start + (x * step) / SPEC.rate;
-      const pcm = decodeWindow(filePath, at, SPEC.fft / SPEC.rate + 0.02);
-      if (!pcm || pcm.length < SPEC.fft) { colMags.push(null); continue; }
-      const seg = pcm.slice(0, SPEC.fft);
+      const off = x * step;
+      if (!pcm || off + SPEC.fft > pcm.length) { colMags.push(null); continue; }
+      const seg = pcm.slice(off, off + SPEC.fft);
       for (let k = 0; k < seg.length; k++) seg[k] *= H[k];
       const mag = fftMagnitudeSpectrum(seg);
       colMags.push(mag);
