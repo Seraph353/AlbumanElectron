@@ -3,7 +3,7 @@ const { Worker } = require('worker_threads');
 const path = require('path');
 const fs = require('fs');
 
-const backend = require('./src/backend');
+const util = require('./src/backend/util');
 
 // Software-rendering fallback for Mesa/radv systems where Electron's GPU
 // process exits (viz_main_impl / shared_image errors). Must run before
@@ -51,7 +51,7 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
-  backend.util.setupLogging();
+  util.setupLogging();
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -62,24 +62,76 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 
-// ---- generic invoke helper: run backend fn off the UI thread (main is already async) ----
+// ---- main-thread invoke helper ----
+// For channels that must run in main itself (dialogs, shell, small fs ops
+// guarded by the trust boundary). Backend work goes through handleWorker()
+// below so it never blocks this thread.
 function handle(channel, fn) {
   ipcMain.handle(channel, async (_evt, ...args) => {
     try {
       const result = await fn(...args);
       return { ok: true, result };
     } catch (err) {
-      backend.util.log('Albuman', 'warn', `${channel}: ${err && err.message ? err.message : err}`);
+      util.log('Albuman', 'warn', `${channel}: ${err && err.message ? err.message : err}`);
       return { ok: false, error: String((err && err.message) || err) };
     }
   });
 }
 
-handle('library:scan', (root) => { setLibraryRoot(root); return backend.library.scanLibrary(root); });
-handle('library:signature', (root) => backend.library.folderSignature(root));
-handle('library:loadCache', (root) => { setLibraryRoot(root); return backend.library.loadLibraryCache(root); });
-handle('library:saveCache', (root, artists, sig) => { setLibraryRoot(root); return backend.library.saveLibraryCache(root, artists, sig); });
-handle('library:reloadTrack', (trackPath) => backend.library.reloadTrackTags(trackPath));
+// ---- backend worker bridge ----
+// All backend calls (scans, tag writes, ffmpeg/flac subprocesses, network
+// fetches) run in a Worker thread; the main thread only brokers IPC, so the
+// window stays responsive no matter how long the work takes.
+let backendWorker = null;
+let workerCallSeq = 0;
+const pendingWorkerCalls = new Map();
+
+function rejectPendingWorkerCalls(err) {
+  for (const [, p] of pendingWorkerCalls) p.reject(err);
+  pendingWorkerCalls.clear();
+}
+function backendWorkerInstance() {
+  if (backendWorker) return backendWorker;
+  backendWorker = new Worker(path.join(__dirname, 'src', 'backend-worker.js'));
+  backendWorker.on('message', (msg) => {
+    const p = pendingWorkerCalls.get(msg.id);
+    if (!p) return;
+    pendingWorkerCalls.delete(msg.id);
+    if (msg.ok) p.resolve(msg.result);
+    else p.reject(new Error(msg.error));
+  });
+  backendWorker.on('error', (err) => rejectPendingWorkerCalls(err));
+  backendWorker.on('exit', () => {
+    backendWorker = null; // next call respawns a fresh worker
+    rejectPendingWorkerCalls(new Error('backend worker exited'));
+  });
+  return backendWorker;
+}
+// prepare(...args) runs here in main (trust checks, root tracking) and
+// returns the argument list to forward; it may throw to reject the call.
+function handleWorker(channel, prepare) {
+  ipcMain.handle(channel, async (_evt, ...args) => {
+    try {
+      const fwd = prepare ? prepare(...args) : args;
+      const worker = backendWorkerInstance();
+      const id = ++workerCallSeq;
+      const result = await new Promise((resolve, reject) => {
+        pendingWorkerCalls.set(id, { resolve, reject });
+        worker.postMessage({ id, channel, args: fwd });
+      });
+      return { ok: true, result };
+    } catch (err) {
+      util.log('Albuman', 'warn', `${channel}: ${err && err.message ? err.message : err}`);
+      return { ok: false, error: String((err && err.message) || err) };
+    }
+  });
+}
+
+handleWorker('library:scan', (root) => { setLibraryRoot(root); return [root]; });
+handleWorker('library:signature');
+handleWorker('library:loadCache', (root) => { setLibraryRoot(root); return [root]; });
+handleWorker('library:saveCache', (root, artists, sig) => { setLibraryRoot(root); return [root, artists, sig]; });
+handleWorker('library:reloadTrack');
 handle('library:renameArtist', (oldFolder, newName) => {
   requireUnderRoot(oldFolder);
   const raw = String(newName == null ? '' : newName).trim();
@@ -97,7 +149,7 @@ handle('library:renameArtist', (oldFolder, newName) => {
   }
   if (path.resolve(dest) === path.resolve(String(oldFolder))) return String(oldFolder);
   fs.renameSync(String(oldFolder), dest);
-  backend.util.log('Albuman.Library', 'info', `renamed artist ${oldFolder} -> ${dest}`);
+  util.log('Albuman.Library', 'info', `renamed artist ${oldFolder} -> ${dest}`);
   return dest;
 });
 
@@ -111,74 +163,59 @@ handle('fs:deleteFile', (filePath) => {
   return true;
 });
 
-handle('tags:read', (p) => backend.tags.readInfo(p));
-handle('tags:write', (p, changes) => backend.tags.writeTags(p, changes));
-handle('tags:validate', (key, values) => backend.tags.validateField(key, values));
-handle('tags:plan', (targets, changes) => backend.tags.planChanges(targets, changes));
-handle('tags:parsePaste', (text) => backend.tags.parsePasteBlock(text));
-handle('tags:backup', (paths, root) => backend.tags.backupFiles(paths, root));
-handle('tags:restore', (paths, root, session) => backend.tags.restoreFiles(paths, root, session));
-handle('tags:sessions', () => backend.tags.backupSessions());
-handle('tags:readManifest', (s) => backend.tags.readManifest(s));
-handle('tags:writeLyrics', (p, text, synced) => backend.tags.writeLyrics(p, text, synced));
-handle('tags:setPictureType', (p, t, i) => backend.tags.setPictureType(p, t, i));
+handleWorker('tags:read');
+handleWorker('tags:write');
+handleWorker('tags:validate');
+handleWorker('tags:plan');
+handleWorker('tags:parsePaste');
+handleWorker('tags:backup');
+handleWorker('tags:restore');
+handleWorker('tags:sessions');
+handleWorker('tags:readManifest');
+handleWorker('tags:writeLyrics');
+handleWorker('tags:setPictureType');
 
-handle('lyrics:fetch', (meta, allowScraping) => backend.lyrics.fetchLyricsText(meta, allowScraping));
-handle('lyrics:readLrc', (p) => backend.lyrics.readLrc(requireUnderRoot(p)));
-handle('lyrics:writeLrc', (p, text) => backend.lyrics.writeLrc(requireUnderRoot(p), text));
-handle('lyrics:isSynced', (t) => backend.lyrics.isSynced(t));
-handle('lyrics:toPlain', (t) => backend.lyrics.toPlain(t));
-handle('lyrics:markInstr', (t, a) => backend.lyrics.markInstrumental(t, a));
-handle('lyrics:unmarkInstr', (t, a) => backend.lyrics.unmarkInstrumental(t, a));
-handle('lyrics:isInstr', (t, a) => backend.lyrics.isInstrumental(t, a));
+handleWorker('lyrics:fetch');
+handleWorker('lyrics:readLrc', (p) => [requireUnderRoot(p)]);
+handleWorker('lyrics:writeLrc', (p, text) => [requireUnderRoot(p), text]);
+handleWorker('lyrics:isSynced');
+handleWorker('lyrics:toPlain');
+handleWorker('lyrics:markInstr');
+handleWorker('lyrics:unmarkInstr');
+handleWorker('lyrics:isInstr');
 
-handle('art:fetchAlbum', (folder, artist, album, overwrite) => backend.art.fetchAlbumArt(requireUnderRoot(folder), artist, album, overwrite));
-handle('art:fetchArtist', (folder, artist, overwrite) => backend.art.fetchArtistArt(requireUnderRoot(folder), artist, overwrite));
-handle('art:albumChoices', (artist, album) => backend.art.albumArtChoices(artist, album).then(list => list.map(c => ({ source: c.source, dataB64: c.data.toString('base64'), mime: sniffMime(c.data) }))));
-handle('art:artistChoices', (artist) => backend.art.artistArtChoices(artist).then(list => list.map(c => ({ source: c.source, dataB64: c.data.toString('base64'), mime: sniffMime(c.data) }))));
-handle('art:writeFile', (folder, dataB64, base) => {
+handleWorker('art:fetchAlbum', (folder, artist, album, overwrite) => [requireUnderRoot(folder), artist, album, overwrite]);
+handleWorker('art:fetchArtist', (folder, artist, overwrite) => [requireUnderRoot(folder), artist, overwrite]);
+handleWorker('art:albumChoices');
+handleWorker('art:artistChoices');
+handleWorker('art:writeFile', (folder, dataB64, base) => {
   if (base !== 'folder' && base !== 'artist') throw new Error('invalid art file name');
-  return backend.art.writeArtFile(requireUnderRoot(folder), Buffer.from(dataB64, 'base64'), base);
+  return [requireUnderRoot(folder), dataB64, base];
 });
-handle('art:extract', (p) => backend.art.extractEmbeddedArt(p).then(r => r ? { data: r.data.toString('base64'), mime: r.mime } : null));
-handle('art:embed', (p, dataB64) => backend.art.embedArt(p, Buffer.from(dataB64, 'base64')));
-handle('art:validate', (dataB64) => backend.art.validateImageBytes(Buffer.from(dataB64, 'base64')));
+handleWorker('art:extract');
+handleWorker('art:embed');
+handleWorker('art:validate');
 
-handle('sources:ids', (cat) => backend.sources.sourceIds(cat));
-handle('sources:resolve', (cat) => backend.sources.resolveSources(cat));
-handle('sources:label', (id) => backend.sources.labelFor(id));
+handleWorker('sources:ids');
+handleWorker('sources:resolve');
+handleWorker('sources:label');
 
-handle('settings:get', () => backend.util.loadSettings());
-handle('settings:set', (obj) => { backend.util.saveSettings(obj); return true; });
+handle('settings:get', () => util.loadSettings());
+handle('settings:set', (obj) => { util.saveSettings(obj); return true; });
 
-handle('repair:scanFile', (p) => backend.repair.scanFile(p));
-handle('repair:repairFile', (p) => backend.repair.repairFile(p));
-function repairPathsInWorker(paths) {
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(path.join(__dirname, 'src/backend/repair-worker.js'), {
-      workerData: { paths },
-    });
-    worker.once('message', (message) => {
-      if (message && message.ok) resolve(message.result);
-      else reject(new Error((message && message.error) || 'repair worker failed'));
-    });
-    worker.once('error', reject);
-    worker.once('exit', (code) => {
-      if (code !== 0) reject(new Error(`repair worker exited with code ${code}`));
-    });
-  });
-}
-handle('repair:repairPaths', (paths) => repairPathsInWorker(paths));
+handleWorker('repair:scanFile');
+handleWorker('repair:repairFile');
+handleWorker('repair:repairPaths');
 
-handle('flaccheck:probe', (p, opts) => backend.flaccheck.probe(p, opts));
-handle('flaccheck:checkPaths', (paths, opts) => backend.flaccheck.checkPaths(paths, opts));
-handle('flaccheck:spectrogram', (p, dur, markHz) => backend.flaccheck.renderSpectrogram(p, dur, 720, 360, markHz || 0).then(b => b ? b.toString('base64') : null));
+handleWorker('flaccheck:probe');
+handleWorker('flaccheck:checkPaths');
+handleWorker('flaccheck:spectrogram');
 
-handle('remux:plan', (p, opts) => backend.remux.planRemux(p, opts));
-handle('remux:run', (plan, opts) => backend.remux.runRemux(plan, opts));
+handleWorker('remux:plan');
+handleWorker('remux:run');
 
-handle('changes:draft', (logPath, libRoot) => backend.changes.draftChanges(requireUnderRoot(logPath), libRoot));
-handle('changes:append', (logPath, draft) => backend.changes.appendDraft(requireUnderRoot(logPath), draft));
+handleWorker('changes:draft', (logPath, libRoot) => [requireUnderRoot(logPath), libRoot]);
+handleWorker('changes:append', (logPath, draft) => [requireUnderRoot(logPath), draft]);
 
 // ---- native dialogs (kept in main so renderer stays sandboxed) ----
 // NOTE: all channels must return { ok:true, result } via handle() — the

@@ -1,0 +1,74 @@
+'use strict';
+// End-to-end tests for the backend worker bridge (src/backend-worker.js):
+// the same message protocol main.js uses, exercised without Electron.
+const { describe, it, before, after } = require('node:test');
+const assert = require('node:assert');
+const { Worker } = require('worker_threads');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+
+process.env.XDG_CONFIG_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'albuman-worker-test-'));
+
+let worker;
+let seq = 0;
+function call(channel, ...args) {
+  const id = ++seq;
+  return new Promise((resolve, reject) => {
+    const onMessage = (msg) => {
+      if (msg.id !== id) return;
+      worker.off('message', onMessage);
+      if (msg.ok) resolve(msg.result);
+      else reject(new Error(msg.error));
+    };
+    worker.on('message', onMessage);
+    worker.postMessage({ id, channel, args });
+  });
+}
+
+before(async () => {
+  worker = new Worker(path.join(__dirname, '..', 'src', 'backend-worker.js'));
+  worker.on('error', (e) => { throw e; });
+});
+after(async () => { await worker.terminate(); });
+
+describe('backend worker bridge', () => {
+  it('answers pure calls', async () => {
+    const { changes, errors } = await call('tags:parsePaste', 'title = Hi\nx = 1');
+    assert.deepStrictEqual(errors, ["line 2: unknown field 'x'"]);
+    assert.strictEqual(changes.title, 'Hi');
+  });
+
+  it('rejects unknown channels', async () => {
+    await assert.rejects(() => call('nope:nope'), /unknown channel/);
+  });
+
+  it('propagates handler errors as rejections', async () => {
+    await assert.rejects(
+      () => call('changes:append', '/nonexistent-parent-dir/changes.txt', { text: 'x' }),
+      /ENOENT|no such file/i);
+  });
+
+  it('scans a library without crashing on junk files', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'albuman-wlib-'));
+    fs.mkdirSync(path.join(root, 'Artist', 'Album'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'Artist', 'Album', '01.mp3'), 'not audio');
+    const artists = await call('library:scan', root);
+    assert.strictEqual(artists.length, 1);
+    assert.strictEqual(artists[0].name, 'Artist');
+    const track = artists[0].albums[0].tracks[0];
+    assert.ok(track.path.endsWith('01.mp3'));
+    assert.ok(track.tags, 'worker must answer even when a file is unreadable junk');
+  });
+
+  it('handles concurrent calls without crossing responses', async () => {
+    const [a, b, c] = await Promise.all([
+      call('tags:parsePaste', 'artist = A'),
+      call('tags:parsePaste', 'artist = B'),
+      call('lyrics:isSynced', '[00:12.00]hello'),
+    ]);
+    assert.strictEqual(a.changes.artist, 'A');
+    assert.strictEqual(b.changes.artist, 'B');
+    assert.strictEqual(c, true);
+  });
+});

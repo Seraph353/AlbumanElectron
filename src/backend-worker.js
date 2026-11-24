@@ -1,0 +1,95 @@
+'use strict';
+// Backend worker entry: runs the pure-Node backend off the Electron main
+// thread. Main forwards already-validated IPC calls here ({id, channel,
+// args}) and awaits the reply ({id, ok, result|error}). Results must be
+// structured-cloneable — channels that produce binary data convert to
+// base64 before replying, exactly like the old main-process handlers.
+const { parentPort } = require('worker_threads');
+const backend = require('./backend');
+
+function sniffMime(buf) {
+  try {
+    if (!buf || buf.length < 4) return null;
+    if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+    if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'image/png';
+    if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46) return 'image/gif';
+    if (buf.length >= 12 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+  } catch {}
+  return null;
+}
+
+const handlers = {
+  'library:scan': (root) => backend.library.scanLibrary(root),
+  'library:signature': (root) => backend.library.folderSignature(root),
+  'library:loadCache': (root) => backend.library.loadLibraryCache(root),
+  'library:saveCache': (root, artists, sig) => backend.library.saveLibraryCache(root, artists, sig),
+  'library:reloadTrack': (trackPath) => backend.library.reloadTrackTags(trackPath),
+
+  'tags:read': (p) => backend.tags.readInfo(p),
+  'tags:write': (p, changes) => backend.tags.writeTags(p, changes),
+  'tags:validate': (key, values) => backend.tags.validateField(key, values),
+  'tags:plan': (targets, changes) => backend.tags.planChanges(targets, changes),
+  'tags:parsePaste': (text) => backend.tags.parsePasteBlock(text),
+  'tags:backup': (paths, root) => backend.tags.backupFiles(paths, root),
+  'tags:restore': (paths, root, session) => backend.tags.restoreFiles(paths, root, session),
+  'tags:sessions': () => backend.tags.backupSessions(),
+  'tags:readManifest': (s) => backend.tags.readManifest(s),
+  'tags:writeLyrics': (p, text, synced) => backend.tags.writeLyrics(p, text, synced),
+  'tags:setPictureType': (p, t, i) => backend.tags.setPictureType(p, t, i),
+
+  'lyrics:fetch': (meta, allowScraping) => backend.lyrics.fetchLyricsText(meta, allowScraping),
+  'lyrics:readLrc': (p) => backend.lyrics.readLrc(p),
+  'lyrics:writeLrc': (p, text) => backend.lyrics.writeLrc(p, text),
+  'lyrics:isSynced': (t) => backend.lyrics.isSynced(t),
+  'lyrics:toPlain': (t) => backend.lyrics.toPlain(t),
+  'lyrics:markInstr': (t, a) => backend.lyrics.markInstrumental(t, a),
+  'lyrics:unmarkInstr': (t, a) => backend.lyrics.unmarkInstrumental(t, a),
+  'lyrics:isInstr': (t, a) => backend.lyrics.isInstrumental(t, a),
+
+  'art:fetchAlbum': (folder, artist, album, overwrite) => backend.art.fetchAlbumArt(folder, artist, album, overwrite),
+  'art:fetchArtist': (folder, artist, overwrite) => backend.art.fetchArtistArt(folder, artist, overwrite),
+  'art:albumChoices': (artist, album) => backend.art.albumArtChoices(artist, album)
+    .then(list => list.map(c => ({ source: c.source, dataB64: c.data.toString('base64'), mime: sniffMime(c.data) }))),
+  'art:artistChoices': (artist) => backend.art.artistArtChoices(artist)
+    .then(list => list.map(c => ({ source: c.source, dataB64: c.data.toString('base64'), mime: sniffMime(c.data) }))),
+  'art:writeFile': (folder, dataB64, base) => backend.art.writeArtFile(folder, Buffer.from(dataB64, 'base64'), base),
+  'art:extract': (p) => backend.art.extractEmbeddedArt(p)
+    .then(r => r ? { data: r.data.toString('base64'), mime: r.mime } : null),
+  'art:embed': (p, dataB64) => backend.art.embedArt(p, Buffer.from(dataB64, 'base64')),
+  'art:validate': (dataB64) => backend.art.validateImageBytes(Buffer.from(dataB64, 'base64')),
+
+  'sources:ids': (cat) => backend.sources.sourceIds(cat),
+  'sources:resolve': (cat) => backend.sources.resolveSources(cat),
+  'sources:label': (id) => backend.sources.labelFor(id),
+
+  'repair:scanFile': (p) => backend.repair.scanFile(p),
+  'repair:repairFile': (p) => backend.repair.repairFile(p),
+  // Already off the main thread here — no nested worker needed.
+  'repair:repairPaths': (paths) => backend.repair.repairPaths(paths),
+
+  'flaccheck:probe': (p, opts) => backend.flaccheck.probe(p, opts),
+  'flaccheck:checkPaths': (paths, opts) => backend.flaccheck.checkPaths(paths, opts),
+  'flaccheck:spectrogram': (p, dur, markHz) => backend.flaccheck.renderSpectrogram(p, dur, 720, 360, markHz || 0)
+    .then(b => b ? b.toString('base64') : null),
+
+  'remux:plan': (p, opts) => backend.remux.planRemux(p, opts),
+  'remux:run': (plan, opts) => backend.remux.runRemux(plan, opts),
+
+  'changes:draft': (logPath, libRoot) => backend.changes.draftChanges(logPath, libRoot),
+  'changes:append': (logPath, draft) => backend.changes.appendDraft(logPath, draft),
+};
+
+parentPort.on('message', async (msg) => {
+  const { id, channel, args } = msg || {};
+  const fn = handlers[channel];
+  if (!fn) {
+    parentPort.postMessage({ id, ok: false, error: `unknown channel ${channel}` });
+    return;
+  }
+  try {
+    const result = await fn(...(args || []));
+    parentPort.postMessage({ id, ok: true, result });
+  } catch (err) {
+    parentPort.postMessage({ id, ok: false, error: String((err && err.message) || err) });
+  }
+});
