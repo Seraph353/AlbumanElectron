@@ -1,8 +1,14 @@
 # Spectral band-limiting heuristic — research log and decision record
 
+> Historical research record from the original Python implementation. The
+> rule is unchanged and lives on in this port
+> (`src/backend/flaccheck.js`); corpus and harness paths below refer to the
+> Python-era repository, not this tree.
+
 Everything this investigation tried, the numbers each attempt produced, and why the
 current rule is what it is. Written so a future session can continue the work without
-re-deriving any of it. The rule is **implemented and locked** in `albuman/flaccheck.py`;
+re-deriving any of it. The rule is **implemented and locked** (originally in the
+Python-era `albuman/flaccheck.py`, now in this port's `src/backend/flaccheck.js`);
 this file is the receipts.
 
 Validation harness lives in `dev/spectral-validation/` (see §8). Corpus paths below are

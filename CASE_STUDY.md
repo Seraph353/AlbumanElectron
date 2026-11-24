@@ -1,5 +1,10 @@
 # Case study — telling a real FLAC from a lossy one by the shape of its spectrum
 
+> Historical research record from the original Python implementation. The
+> heuristic itself is unchanged and lives on in this port
+> (`src/backend/flaccheck.js`); corpus and harness paths below refer to the
+> Python-era repository, not this tree.
+
 A narrative write-up of the work recorded in `SPECTRAL_RESEARCH.md`: the problem, the
 failed first solution, the pivot, and what the numbers teach. Written for whoever picks
 this up next — including future agents who will not have read this session's messages.

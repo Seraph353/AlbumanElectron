@@ -1,0 +1,130 @@
+# Albuman
+
+Folder-based music library manager (Electron). Point it at a library laid out
+as `<root>/<Artist>/<Album>/` and it keeps tags, cover art and lyrics honest —
+including a FLAC "honesty checker" that catches lossy audio dressed up as
+lossless.
+
+This is the Electron/Node port of the original Python Albuman backend; the
+behavioural spec it implements is [BACKEND.md](BACKEND.md).
+
+## Features
+
+- **Library scan** of `<root>/<Artist>/<Album>/` with a JSON cache and
+  incremental rescans (only changed albums are re-read).
+- **Tags**: 22-field vocabulary (title, artist, track/disc, album, dates,
+  MusicBrainz ids, sort keys, …) across MP3 (ID3v2.3/2.4), FLAC/OGG/Opus
+  (Vorbis), M4A/MP4 and WMA. Diff preview + confirmation before every write,
+  automatic file-copy backups, paste-block bulk edit.
+- **Album & artist art**: fetch from MusicBrainz/Cover Art Archive, iTunes,
+  Last.fm, Bandcamp, Wikipedia/Wikimedia, Deezer; extract from or embed into
+  audio files; per-source "choose mode".
+- **Lyrics**: LRCLib (synced + plain) and Genius scraping, `.lrc` sidecars,
+  embedded USLT/SYLT lyrics, instrumental database.
+- **FLAC check & remux**: identify the real container/codec of a file,
+  verify (`flac -t` / decoded MD5), detect lossy sources by spectral shape
+  (`--deep`), and losslessly remux FLAC-in-MP4 etc. into native FLAC.
+  See [CASE_STUDY.md](CASE_STUDY.md) / [SPECTRAL_RESEARCH.md](SPECTRAL_RESEARCH.md).
+- **Repair**: fix duplicate TXXX frames shadowing standard frames and empty
+  APIC MIME types in MP3s, in place, preserving every other tag byte.
+- **Change log**: draft/append a human-readable log of library additions,
+  updates and removals.
+
+## Requirements
+
+- **Node.js ≥ 20** (tested on 24).
+- **ffmpeg + ffprobe** on `PATH` — required for non-MP3 tag writes, art
+  conversion/embedding, remux, spectrograms and decode verification.
+- **flac** (optional) — enables full `flac -t` verification.
+- Linux; config lives under `$XDG_CONFIG_HOME/albuman` (default
+  `~/.config/albuman`).
+- Optional: `LASTFM_API_KEY` environment variable to enable the Last.fm art
+  sources.
+
+## Install & run
+
+```sh
+npm install
+npm start          # run the app
+npm run dev        # run with DevTools open
+```
+
+The app renders in software (SwiftShader) by default to work around GPU
+process crashes on some Mesa/radv systems. Opt back into hardware GL with:
+
+```sh
+ALBUMAN_GPU=1 npm start
+```
+
+## Library layout
+
+```
+<root>/
+  <Artist>/
+    artist.jpg                 (optional artist photo)
+    <Album>/
+      folder.jpg               (optional cover; several names recognised)
+      01 - Track Title.flac
+      01 - Track Title.lrc     (optional lyrics sidecar)
+```
+
+Track numbers and titles fall back to the filename (`01 - ` prefix stripped)
+when tags are missing. Multi-disc folders (`CD1/`, `CD2/`) are scanned flat.
+
+## CLI
+
+```sh
+npm run flaccheck -- check <path...> [-v] [--deep] [--json]
+npm run flaccheck -- remux <path...> [--in-place] [--dry-run]
+npm run changes -- --library <root> [--log <changes.txt>] [--json]
+```
+
+`check` exits non-zero when bad or suspect files are found; `remux` only ever
+stream-copies (never re-encodes) and verifies the result before publishing.
+`changes` defaults to `~/Music` and `~/Music/changes.txt`.
+
+## Configuration
+
+`~/.config/albuman/` (or `$XDG_CONFIG_HOME/albuman/`):
+
+| File | Purpose |
+|---|---|
+| `settings.json` | last library root, source order, choose mode (written atomically) |
+| `library_cache.json` | scan cache (version 4: global + per-album signatures) |
+| `instrumentals.json` | instrumental database (`artist|title` keys) |
+| `backups/` | pre-write file-copy backup sessions (5 kept) |
+| `albuman.log` | rotating log (1 MB × 3) |
+
+## Safety model
+
+- Every tag write shows a diff and asks for confirmation, and copies the
+  affected files into a backup session first (restorable per session).
+- The renderer is sandboxed and untrusted: file IPC only accepts paths inside
+  the opened library (plus paths picked via native dialogs), external links
+  are `http(s)`-only, and navigation/popups are denied. See
+  [ARCHITECTURE.md](ARCHITECTURE.md#ipc-trust-boundary).
+- Remux verifies the candidate decodes and its decoded MD5 matches the
+  source before replacing anything; the original is kept as
+  `<name>.container-backup`.
+
+## Tests
+
+```sh
+npm test
+```
+
+34 tests: tag vocabulary and ID3 splicing, library parsing, cache round-trip
+and incremental rescan, backup/restore, the backend worker bridge, the IPC
+trust boundary, and the FLAC spectrogram. ffmpeg-dependent tests skip
+gracefully when ffmpeg is absent.
+
+## Documentation
+
+- [ARCHITECTURE.md](ARCHITECTURE.md) — process model, module map, data flow,
+  threading rules, extension points.
+- [BACKEND.md](BACKEND.md) — the behavioural specification of every backend
+  operation (the source of truth for porting or reimplementation).
+- [CASE_STUDY.md](CASE_STUDY.md) / [SPECTRAL_RESEARCH.md](SPECTRAL_RESEARCH.md)
+  — the spectral lossy-detection heuristic: research log, numbers, lock-in.
+- [report.md](report.md) — the 2026-11 code review this cleanup round came
+  from, with remediation status.

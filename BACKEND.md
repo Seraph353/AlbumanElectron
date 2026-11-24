@@ -1,45 +1,43 @@
 # Albuman — Backend Recreation Guide
 
 Purpose: enable a fresh implementer in **any programming language** to
-reimplement **every backend behaviour** without reading the GUI. Frontend
-(`albuman/gui.py`, `albuman/qt_app.py`, `albuman/flaccheck_gui.py`,
-`albuman/qt_models.py`) is out of scope except where it imposes a contract on
-the backend (trust policy, choose-mode, threading).
+reimplement **every backend behaviour** without reading the UI. Frontend
+(`renderer/`) is out of scope except where it imposes a contract on the
+backend (trust policy, choose-mode, threading).
 
-How to read this document: it is a **behavioural specification**, not a Python
-walkthrough. Where the reference implementation uses a Python library, this
-guide describes the observable effect (bytes on disk, HTTP requests, strings
-returned) so you can reproduce it with any ID3/MP4/Vorbis/ASF library, any
-HTTP client, any JSON library. Python names are given in parentheses only as
-a cross-reference to the source.
+How to read this document: it is a **behavioural specification**, not a code
+walkthrough. It was originally written against the Python reference
+implementation (`albuman/*.py`, preserved history: Tkinter GUI, mutagen,
+requests, Pillow, bs4); **this repository is the Electron/Node port that now
+implements it**, and the spec below describes the port's observable behaviour
+(bytes on disk, HTTP requests, strings returned) so you can reproduce it
+with any ID3/MP4/Vorbis/ASF library, any HTTP client, any JSON library.
+Python-era names are kept in parentheses only as historical cross-reference.
 
 Canonical companions (do not duplicate; read first):
 
 - `README.md` — user-visible behaviour, library layout, CLI examples, install.
-- `ARCHITECTURE.md` — module map, data model, tag abstraction, key flows,
-  threading rules, extension points, known issues, test layout.
+- `ARCHITECTURE.md` — process model, module map, data model, IPC trust
+  boundary, key flows, threading rules, extension points, known issues,
+  test layout.
 - `CASE_STUDY.md` + `SPECTRAL_RESEARCH.md` — spectral heuristic: corpus,
-  failed designs, sweep numbers, lock-in rule. Do not re-tune thresholds;
-  re-run `dev/spectral-validation/verify_engine.py` (expect
-  `detected 36/38, false 1/48, novoh 0/11`).
-- `dev/spectral-validation/*.py` — harness scripts (see `SPECTRAL_RESEARCH.md §8`).
+  failed designs, sweep numbers, lock-in rule. Do not re-tune thresholds.
 
-Code under description: `albuman/util.py` (67 lines), `albuman/library.py`
-(523), `albuman/tags.py` (1521), `albuman/sources.py` (120),
-`albuman/lyrics.py` (439), `albuman/art.py` (799), `albuman/repair.py` (286),
-`albuman/flaccheck.py` (2003), `albuman/remux.py` (336),
-`albuman/changes.py` (218), root `flaccheck.py` (193), root `changes.py` (26),
-`main.py` (28). Total ~11.1k lines including GUI (~41% GUI:
-`gui.py` 3484, `qt_app.py` 412, `flaccheck_gui.py` 580, `qt_models.py` 92).
+Code under description (this repository): `src/backend/util.js` (82 lines),
+`src/backend/library.js` (373), `src/backend/tags.js` (1191),
+`src/backend/sources.js` (92), `src/backend/lyrics.js` (308),
+`src/backend/art.js` (520), `src/backend/repair.js` (174),
+`src/backend/flaccheck.js` (1008), `src/backend/remux.js` (170),
+`src/backend/changes.js` (180), plus `src/backend-worker.js` (95, IPC
+dispatch) and `cli/flaccheck.js` (101), `cli/changes.js` (25).
 
-Dependencies (reference implementation; substitute equivalents in other
-languages): `mutagen>=1.47` (audio tags), `requests>=2.31` (HTTP),
-`Pillow>=10` (image validation), `beautifulsoup4` (Genius HTML parsing),
-`PySide6` (GUI only). External binaries: `ffmpeg`/`ffprobe` (decode, MD5,
-spectral, remux), `flac` (optional `flac -t` verifier). OS: Linux/Fedora,
-`$XDG_CONFIG_HOME` or `~/.config/albuman`. Tag and HTML libraries are
-**loaded lazily inside functions** in the reference code — in a port, importing
-a backend module must never require them to be present.
+Dependencies (this port): `music-metadata` (tag reading), `node-id3`
+(ID3 fallback writer), Node's built-in `fetch` (HTTP). External binaries:
+`ffmpeg`/`ffprobe` (non-MP3 tag writes via stream-copy, decode, MD5,
+spectral, remux, art conversion), `flac` (optional `flac -t` verifier).
+OS: Linux, `$XDG_CONFIG_HOME` or `~/.config/albuman`. The tag library is
+**loaded lazily** (`src/backend/mm.js`) — importing a backend module must
+never require it to be present.
 
 Global conventions (all modules):
 
@@ -242,9 +240,9 @@ not instrumental.
 
 `_sort_tracks`: sort key `(index_num if present else 1000000, lowercase(filename))`.
 
-### 3.3 Cache (fast startup)
+### 3.3 Cache (fast startup + incremental rescan)
 
-`folder_signature(root)` → `(file_count, newest_mtime)`:
+`folder_signature(root)` → `(file_count, newest_mtime, names)`:
 
 - Iterative directory walk with directory entries (no symlink following).
 - Count a regular file iff: lowercased suffix in scanner set (§1) **or**
@@ -253,38 +251,52 @@ not instrumental.
   playlists, etc.) are ignored.
 - `newest_mtime` = maximum modification time (seconds, float) over counted
   files; 0.0 if none. Ignore stat errors per file/directory.
+- `names` = the counted files' names, sorted, joined with `\x01` — so a
+  rename (same count, same mtimes) still changes the signature.
 
 `save_library_cache(root, artists, signature)` — JSON object:
 
 ```json
-{"root": "<root as string>", "signature": [count, mtime],
+{"root": "<root as string>", "cache_version": 4,
+ "signature": [count, mtime, names],
  "artists": [{"name":…, "folder":…,"art_file":…|"null","albums":[
    {"name":…, "folder":…, "artist":…, "art_file":…,
+    "sig": [count, mtime, names],
     "tracks":[{"index_num":…,"title":…,"artist":…,"album":…,"duration":…,
       "path":…, "lrc_path":…|"null", "lrc_synced":…,
       "tags": <TagInfo payload>|null}]}]}]}
 ```
 
 - Track payload is `TagInfo.to_payload()` (§4.3). Instrumental and pending
-  fields are **not** stored. Album/artist dicts are analogous. No pretty
-  printing in the reference (compact JSON); any whitespace is acceptable on
-  reimplementation as long as the shape matches.
+  fields are **not** stored. Album/artist dicts are analogous. `sig` is the
+  `folder_signature` of that album's own folder. No pretty printing
+  (compact JSON); any whitespace is acceptable on reimplementation as long
+  as the shape matches.
 
 `load_library_cache(root)` → artist list or null:
 
 - Null if: file missing/unreadable/invalid JSON; top level not an object; or
-  `root` string mismatch; or `signature` not a 2-element array; or recomputed
-  `(count, mtime)` differs (`count` unequal, or `|stored_mtime − fresh_mtime|
-  > 1e-6`).
+  `root` string mismatch; or `cache_version` mismatch; or `signature` not a
+  3-element array; or the recomputed signature differs (`count` unequal,
+  `|stored_mtime − fresh_mtime| > 1e-6`, or `names` unequal).
 - On hit, rebuild records from payload, converting path strings back to
   paths, `TagInfo` via `from_payload` (§4.3). Recompute `instrumental` from
   the **current** instrumental database (cached values are stale by design).
   Special case: if a stored tag payload has backend null **and** error null,
   replace it with error `"not scanned yet"`.
-- Startup use: try cache; on hit return immediately; on miss do a full scan
-  (in the app this happens on a worker thread). A forced rescan bypasses the
-  cache. After tag writes, re-save the cache so counts stay truthful. The
-  cache function itself takes only `root`; “bypass” is a caller-side choice.
+
+`scan_library(root)` is **incremental**: it reads the stored cache payload
+regardless of global-signature staleness (same `root` and `cache_version`
+only) and, for each album folder, compares the stored `sig` with a freshly
+computed album-folder signature. Unchanged albums are served from the cached
+payload (same rebuild rules as `load_library_cache`, fresh `art_file`
+lookup); new or changed albums are fully scanned (per-file tag read). A
+forced rescan therefore costs one signature walk per album plus tag reads
+only for albums that actually changed.
+
+- Startup use: try cache; on hit return immediately; on miss scan
+  (incrementally, in the backend worker). After tag writes, re-save the
+  cache so counts stay truthful.
 
 ---
 
@@ -496,6 +508,15 @@ Per-format readers:
 string, string array, or null/empty for delete). Returns true iff the file was
 saved:
 
+**Port note (non-MP3 formats):** this port writes Vorbis/MP4/ASF via an
+ffmpeg stream-copy rewrite that copies all existing metadata and applies
+only the changed keys as overrides — non-canonical fields (REPLAYGAIN_*,
+custom comments, embedded lyrics, foreign atoms) always survive. ffmpeg has
+no per-key delete, so a null change is written as an empty value (recent
+ffmpeg removes the key outright for Vorbis comments; older versions leave an
+empty value, which reads back as missing either way). MP3 writes go through
+the byte-level ID3 splicer (§4.5) and delete keys exactly.
+
 1. Drop every change whose key is not in the file’s format map (log the
    dropped keys). If nothing remains, return false without touching the file.
 2. Normalise the integer field (see §4.3); drop/warn bad values. If nothing
@@ -670,7 +691,9 @@ Backups (file-level undo for tag edits):
   fallback so a moved library can still be restored).
 - `restore_files(paths, root, session=null)` → `(restored_count, errors)`:
   default session is the newest; no session → `(0, ["no backups found"])`;
-  per file copy backup over original; miss → `"no backup of <name>"`;
+  `session` may be a bare session name (resolved against the backups
+  directory — this is what the session list returns) or a full session
+  path; per file copy backup over original; miss → `"no backup of <name>"`;
   failure → `"<name>: <error>"`.
 - `prune_backups(keep=5)`: list sessions (directories) sorted by name
   descending (newest first), delete everything from index `keep` on.
@@ -975,7 +998,9 @@ exist — a file can carry artwork with no text tags):
 - `embed_art(path, image_bytes, pic_type=3)` → boolean: MIME from
   `_mime_of_image` (`PNG` → `image/png`, `WEBP` → `image/webp`, everything
   else → `image/jpeg`; second return is `png` only for PNG else `jpg`).
-  MP3: delete all `APIC`, add `APIC(encoding=3, mime, type, desc="",
+  MP3: delete only the `APIC` frames whose picture type equals `pic_type`
+  (frames of other types — back covers, booklets, logotypes — are
+  preserved), then add `APIC(encoding=3, mime, type, desc="",
   data)`. FLAC: fail (false) if no native picture list; else clear + add
   `Picture(type, mime, data)`. M4A/MP4: store `covr=[cover(bytes, PNG iff png
   else JPEG)]` (type is always front cover — MP4 stores no type). OGG/Opus:
