@@ -282,9 +282,10 @@ function loadLibraryCache(root) {
     if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
     if (String(data.root) !== String(root)) return null;
     if (data.cache_version !== CACHE_VERSION) return null;
-    if (!Array.isArray(data.signature) || data.signature.length !== 2) return null;
+    if (!Array.isArray(data.signature) || data.signature.length !== 3) return null;
     const fresh = folderSignature(root);
-    if (fresh[0] !== data.signature[0] || Math.abs(fresh[1] - data.signature[1]) > 1e-6) return null;
+    if (fresh[0] !== data.signature[0] || Math.abs(fresh[1] - data.signature[1]) > 1e-6
+      || fresh[2] !== data.signature[2]) return null;
     let instrSet = new Set();
     try { instrSet = lyrics.instrumentalSet(); } catch {}
     const artists = (data.artists || []).map(a => ({

@@ -961,8 +961,10 @@ async function openFlacWindow() {
       for (const r of needing) {
         const plan = await api('remux:plan', r.path, {});
         if (!plan.ok) { fail++; fails.push(`${r.path}: ${plan.reason || 'plan failed'}`); continue; }
-        try { await api('remux:run', plan, { replace }); ok++; }
-        catch (e) { fail++; fails.push(`${r.path}: ${String((e && e.message) || e)}`); }
+        // remux:run resolves with {ok:false,...} on failure instead of throwing
+        const res = await api('remux:run', plan, { replace }).catch(e => ({ ok: false, message: String((e && e.message) || e) }));
+        if (res && res.ok) ok++;
+        else { fail++; fails.push(`${r.path}: ${(res && res.message) || 'run failed'}`); }
       }
       m.querySelector('#f-report').textContent = `remux done: ${ok} ok, ${fail} failed — rescan to refresh` + (fails.length ? ' | ' + fails.slice(0,5).join('; ') : '');
     } catch (e) {

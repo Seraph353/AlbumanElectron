@@ -1119,8 +1119,16 @@ function findBackedUp(source, root, session) {
   hits.sort();
   return hits.length ? hits[0] : null;
 }
+function resolveSession(session) {
+  // backupSessions() lists bare directory names; callers may pass either a
+  // bare name or a full path (latestBackup()). Accept both.
+  if (!session) return latestBackup();
+  const s = String(session);
+  if (path.isAbsolute(s)) return s;
+  return path.join(backupDir(), s);
+}
 function restoreFiles(paths, root, session = null) {
-  const sess = session || latestBackup();
+  const sess = resolveSession(session);
   if (!sess) return [0, ['no backups found']];
   let restored = 0;
   const errors = [];
