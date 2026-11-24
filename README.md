@@ -118,6 +118,28 @@ and incremental rescan, backup/restore, the backend worker bridge, the IPC
 trust boundary, and the FLAC spectrogram. ffmpeg-dependent tests skip
 gracefully when ffmpeg is absent.
 
+## Packaging
+
+```sh
+npm run dist            # AppImage + deb + rpm into dist/
+npm run dist:appimage   # single target
+```
+
+The deb/rpm packages declare `Depends: ffmpeg, flac`; the AppImage expects
+them on the system (the app reports clearly when a binary is missing).
+ffmpeg is deliberately not bundled — it is large and GPL-licensed, and every
+distro ships it.
+
+**Fedora note:** electron-builder's bundled `fpm` (portable Ruby) needs the
+legacy `libcrypt.so.1`, which recent Fedora no longer ships by default.
+Install it once with `sudo dnf install libxcrypt-compat` (or extract the RPM
+somewhere and point `LD_LIBRARY_PATH` at it).
+
+CI (`.github/workflows/build.yml`) runs the tests and builds all three
+artifacts on every push; pushing a `v*` tag publishes a GitHub Release with
+them. The icon at `build/icon.png` is a placeholder, and the package
+license is `UNLICENSED` pending a decision — replace both when convenient.
+
 ## Documentation
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) — process model, module map, data flow,

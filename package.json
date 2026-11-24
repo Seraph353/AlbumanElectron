@@ -1,23 +1,66 @@
 {
   "name": "albuman-electron",
   "version": "1.0.0",
-  "description": "Albuman — folder-based music library manager (Electron port of the Python Albuman backend)",
+  "description": "Albuman \u2014 folder-based music library manager (Electron port of the Python Albuman backend)",
   "main": "main.js",
+  "license": "UNLICENSED",
+  "author": "seraph353 <seraph353@gmail.com>",
   "scripts": {
     "start": "electron .",
     "dev": "electron . --dev",
     "test": "node --test test/*.test.js",
     "flaccheck": "node cli/flaccheck.js",
-    "changes": "node cli/changes.js"
+    "changes": "node cli/changes.js",
+    "dist": "electron-builder --linux",
+    "dist:appimage": "electron-builder --linux AppImage",
+    "dist:deb": "electron-builder --linux deb",
+    "dist:rpm": "electron-builder --linux rpm"
   },
   "dependencies": {
     "music-metadata": "^12.8.3",
     "node-id3": "^0.2.9"
   },
   "devDependencies": {
-    "electron": "45.5.0"
+    "electron": "45.5.0",
+    "electron-builder": "^26.18.0"
   },
   "allowScripts": {
     "electron@45.5.0": true
-  }
+  },
+  "build": {
+    "appId": "net.albuman.Albuman",
+    "productName": "Albuman",
+    "asar": true,
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**/*",
+      "renderer/**/*"
+    ],
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb",
+        "rpm"
+      ],
+      "category": "AudioVideo;Audio",
+      "maintainer": "seraph353 <seraph353@gmail.com>",
+      "icon": "build/icon.png",
+      "syncDesktopName": true
+    },
+    "deb": {
+      "depends": [
+        "ffmpeg",
+        "flac"
+      ]
+    },
+    "rpm": {
+      "depends": [
+        "ffmpeg",
+        "flac"
+      ]
+    }
+  },
+  "homepage": "https://github.com/seraph353/albuman-electron",
+  "desktopName": "Albuman"
 }

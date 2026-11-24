@@ -210,8 +210,10 @@ worth knowing:
    `renderer.js` and can drift from `tags.js`/`library.js`.
 3. **Genius scraping** is regex-based HTML extraction with a browser
    User-Agent — fragile and ToS-hostile; it will break on markup changes.
-4. **No packaging config yet** (electron-builder/forge) and no CI; the app
-   runs from source only.
+4. **Packaging is wired but unpolished**: electron-builder produces
+   AppImage/deb/rpm (`npm run dist`, CI in `.github/workflows/build.yml`;
+   deb/rpm declare `Depends: ffmpeg, flac`). The icon is a placeholder and
+   the license is `UNLICENSED` pending a decision.
 
 ## Tests
 
