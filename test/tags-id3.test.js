@@ -190,23 +190,19 @@ describe('repair', () => {  it('detects and removes shadowing TXXX frames, keeps
   });
 });
 
-describe('tag reading in Electron CommonJS runtime', () => {
-  it('reads tags when require(music-metadata) exposes only loadMusicMetadata', () => {
+describe('tag reading in a CommonJS process (Electron main runtime)', () => {
+  it('reads tags via dynamic import() of the ESM-only music-metadata entry', () => {
     const p = path.join(dir, 'cjs.mp3');
     fs.writeFileSync(p, Buffer.alloc(4096));
     assert.strictEqual(NodeID3.write({ title: 'Hello', artist: 'Singer', album: 'Record', trackNumber: '2/10', year: '1999' }, p), true);
     const mod = JSON.stringify(path.join(__dirname, '..', 'src', 'backend', 'tags.js'));
     const script = `
       const tags = require(${mod});
-      const mm = require('music-metadata');
-      if (typeof mm.parseFile === 'function') throw new Error('expected CJS-only music-metadata entry');
       tags.readInfo(process.argv[1]).then(i => {
         console.log(JSON.stringify({ backend: i.backend, error: i.error, values: i.values }));
       });
     `;
-    const flag = process.allowedNodeEnvironmentFlags.has('--no-experimental-require-module')
-      ? ['--no-experimental-require-module'] : [];
-    const out = execFileSync(process.execPath, [...flag, '-e', script, p], {
+    const out = execFileSync(process.execPath, ['-e', script, p], {
       encoding: 'utf8', cwd: path.join(__dirname, '..'),
     });
     const info = JSON.parse(out.trim());

@@ -15,7 +15,7 @@ const channels = [
   'flaccheck:probe', 'flaccheck:checkPaths', 'flaccheck:spectrogram',
   'remux:plan', 'remux:run',
   'changes:draft', 'changes:append',
-  'dialog:openFolder', 'dialog:openImage', 'dialog:openFile',
+  'dialog:openFolder', 'dialog:openImage',
   'shell:open', 'shell:openExternal', 'fs:readImageB64', 'fs:deleteFile',
 ];
 

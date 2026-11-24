@@ -22,6 +22,12 @@ if (!process.env.ALBUMAN_GPU) {
 
 let mainWindow = null;
 
+// ---- IPC trust boundary ----
+// The renderer is treated as untrusted: file-access channels only accept
+// paths inside the opened library root, plus paths main itself handed out
+// via native dialogs. Everything else is rejected.
+const { setLibraryRoot, underRoot, requireUnderRoot, rememberDialogPath, isDialogPath } = require('./src/trust');
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1280,
@@ -37,6 +43,10 @@ function createWindow() {
   });
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   if (process.argv.includes('--dev')) mainWindow.webContents.openDevTools();
+  // The window loads one local file and never navigates; anything else
+  // (dragged links, window.open) is denied outright.
+  mainWindow.webContents.on('will-navigate', (e) => e.preventDefault());
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.on('closed', () => { mainWindow = null; });
 }
 
@@ -65,12 +75,13 @@ function handle(channel, fn) {
   });
 }
 
-handle('library:scan', (root) => backend.library.scanLibrary(root));
+handle('library:scan', (root) => { setLibraryRoot(root); return backend.library.scanLibrary(root); });
 handle('library:signature', (root) => backend.library.folderSignature(root));
-handle('library:loadCache', (root) => backend.library.loadLibraryCache(root));
-handle('library:saveCache', (root, artists, sig) => backend.library.saveLibraryCache(root, artists, sig));
+handle('library:loadCache', (root) => { setLibraryRoot(root); return backend.library.loadLibraryCache(root); });
+handle('library:saveCache', (root, artists, sig) => { setLibraryRoot(root); return backend.library.saveLibraryCache(root, artists, sig); });
 handle('library:reloadTrack', (trackPath) => backend.library.reloadTrackTags(trackPath));
 handle('library:renameArtist', (oldFolder, newName) => {
+  requireUnderRoot(oldFolder);
   const raw = String(newName == null ? '' : newName).trim();
   const clean = raw.replace(/[\\/]/g, '').trim();
   if (!clean) throw new Error('name cannot be empty');
@@ -90,9 +101,12 @@ handle('library:renameArtist', (oldFolder, newName) => {
   return dest;
 });
 
+// Sidecar/art deletion only, inside the library. The renderer uses this
+// for .lrc files and folder/artist art; anything else is refused.
+const DELETABLE_EXTS = new Set(['.lrc', '.jpg', '.jpeg', '.png', '.webp', '.gif']);
 handle('fs:deleteFile', (filePath) => {
-  const p = String(filePath || '');
-  if (!p) throw new Error('no path');
+  const p = requireUnderRoot(filePath);
+  if (!DELETABLE_EXTS.has(path.extname(p).toLowerCase())) throw new Error('refusing to delete this file type');
   try { if (fs.statSync(p).isFile()) fs.unlinkSync(p); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   return true;
 });
@@ -110,19 +124,22 @@ handle('tags:writeLyrics', (p, text, synced) => backend.tags.writeLyrics(p, text
 handle('tags:setPictureType', (p, t, i) => backend.tags.setPictureType(p, t, i));
 
 handle('lyrics:fetch', (meta, allowScraping) => backend.lyrics.fetchLyricsText(meta, allowScraping));
-handle('lyrics:readLrc', (p) => backend.lyrics.readLrc(p));
-handle('lyrics:writeLrc', (p, text) => backend.lyrics.writeLrc(p, text));
+handle('lyrics:readLrc', (p) => backend.lyrics.readLrc(requireUnderRoot(p)));
+handle('lyrics:writeLrc', (p, text) => backend.lyrics.writeLrc(requireUnderRoot(p), text));
 handle('lyrics:isSynced', (t) => backend.lyrics.isSynced(t));
 handle('lyrics:toPlain', (t) => backend.lyrics.toPlain(t));
 handle('lyrics:markInstr', (t, a) => backend.lyrics.markInstrumental(t, a));
 handle('lyrics:unmarkInstr', (t, a) => backend.lyrics.unmarkInstrumental(t, a));
 handle('lyrics:isInstr', (t, a) => backend.lyrics.isInstrumental(t, a));
 
-handle('art:fetchAlbum', (folder, artist, album, overwrite) => backend.art.fetchAlbumArt(folder, artist, album, overwrite));
-handle('art:fetchArtist', (folder, artist, overwrite) => backend.art.fetchArtistArt(folder, artist, overwrite));
+handle('art:fetchAlbum', (folder, artist, album, overwrite) => backend.art.fetchAlbumArt(requireUnderRoot(folder), artist, album, overwrite));
+handle('art:fetchArtist', (folder, artist, overwrite) => backend.art.fetchArtistArt(requireUnderRoot(folder), artist, overwrite));
 handle('art:albumChoices', (artist, album) => backend.art.albumArtChoices(artist, album).then(list => list.map(c => ({ source: c.source, dataB64: c.data.toString('base64'), mime: sniffMime(c.data) }))));
 handle('art:artistChoices', (artist) => backend.art.artistArtChoices(artist).then(list => list.map(c => ({ source: c.source, dataB64: c.data.toString('base64'), mime: sniffMime(c.data) }))));
-handle('art:writeFile', (folder, dataB64, base) => backend.art.writeArtFile(folder, Buffer.from(dataB64, 'base64'), base));
+handle('art:writeFile', (folder, dataB64, base) => {
+  if (base !== 'folder' && base !== 'artist') throw new Error('invalid art file name');
+  return backend.art.writeArtFile(requireUnderRoot(folder), Buffer.from(dataB64, 'base64'), base);
+});
 handle('art:extract', (p) => backend.art.extractEmbeddedArt(p).then(r => r ? { data: r.data.toString('base64'), mime: r.mime } : null));
 handle('art:embed', (p, dataB64) => backend.art.embedArt(p, Buffer.from(dataB64, 'base64')));
 handle('art:validate', (dataB64) => backend.art.validateImageBytes(Buffer.from(dataB64, 'base64')));
@@ -160,8 +177,8 @@ handle('flaccheck:spectrogram', (p, dur, markHz) => backend.flaccheck.renderSpec
 handle('remux:plan', (p, opts) => backend.remux.planRemux(p, opts));
 handle('remux:run', (plan, opts) => backend.remux.runRemux(plan, opts));
 
-handle('changes:draft', (logPath, libRoot) => backend.changes.draftChanges(logPath, libRoot));
-handle('changes:append', (logPath, draft) => backend.changes.appendDraft(logPath, draft));
+handle('changes:draft', (logPath, libRoot) => backend.changes.draftChanges(requireUnderRoot(logPath), libRoot));
+handle('changes:append', (logPath, draft) => backend.changes.appendDraft(requireUnderRoot(logPath), draft));
 
 // ---- native dialogs (kept in main so renderer stays sandboxed) ----
 // NOTE: all channels must return { ok:true, result } via handle() — the
@@ -169,18 +186,18 @@ handle('changes:append', (logPath, draft) => backend.changes.appendDraft(logPath
 // loading (fs:readImageB64) and folder dialogs.
 function sniffMime(buf) {
   try {
-    if (!buf || buf.length < 4) return 'image/jpeg';
+    if (!buf || buf.length < 4) return null;
     if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
     if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'image/png';
     if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46) return 'image/gif';
     if (buf.length >= 12 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
   } catch {}
-  return 'image/jpeg';
+  return null;
 }
 handle('dialog:openFolder', async () => {
   const r = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'] });
   if (r.canceled || !r.filePaths.length) return null;
-  return r.filePaths[0];
+  return rememberDialogPath(r.filePaths[0]);
 });
 handle('dialog:openImage', async () => {
   const r = await dialog.showOpenDialog(mainWindow, {
@@ -188,16 +205,26 @@ handle('dialog:openImage', async () => {
     filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif'] }],
   });
   if (r.canceled || !r.filePaths.length) return null;
-  return r.filePaths[0];
+  return rememberDialogPath(r.filePaths[0]);
 });
-handle('dialog:openFile', async () => {
-  const r = await dialog.showOpenDialog(mainWindow, { properties: ['openFile'] });
-  if (r.canceled || !r.filePaths.length) return null;
-  return r.filePaths[0];
+handle('shell:open', async (target) => {
+  const p = requireUnderRoot(target);
+  if (!fs.statSync(p).isDirectory()) throw new Error('only folders inside the library can be opened');
+  await shell.openPath(p);
+  return true;
 });
-handle('shell:open', async (target) => { await shell.openPath(target); return true; });
-handle('shell:openExternal', async (url) => { await shell.openExternal(url); return true; });
+handle('shell:openExternal', async (url) => {
+  const u = String(url || '');
+  if (!/^https?:\/\//i.test(u)) throw new Error('only http(s) URLs can be opened');
+  await shell.openExternal(u);
+  return true;
+});
 handle('fs:readImageB64', async (p) => {
-  const buf = fs.readFileSync(p);
-  return { b64: buf.toString('base64'), mime: sniffMime(buf) };
+  const target = path.resolve(String(p));
+  if (!underRoot(target) && !isDialogPath(target)) throw new Error('path is outside the library');
+  const buf = fs.readFileSync(target);
+  if (buf.length > 64 * 1024 * 1024) throw new Error('image too large');
+  const mime = sniffMime(buf);
+  if (!mime) throw new Error('not an image');
+  return { b64: buf.toString('base64'), mime };
 });

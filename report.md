@@ -101,6 +101,8 @@ Roughly in value order; all fit the existing "folder-based library, tags/art/lyr
 
 ## 6. Suggested priority order
 
+*(Items 1, 2 and the B2–B6 cluster are done — see §7. Remaining: 3, 5, 6, 7.)*
+
 1. **B1** — stop `writeTags` from wiping non-canonical metadata (data loss, violates the port's own spec).
 2. **S1 + S2** — mkdtemp for temp files; upgrade Electron to a supported major.
 3. **Q1/A1** — move backend off the main thread (async `spawn` at minimum; Worker/`utilityProcess` ideally).
@@ -108,3 +110,9 @@ Roughly in value order; all fit the existing "folder-based library, tags/art/lyr
 5. **Q3** — incremental rescan (per-album signatures) once the threading work lands.
 6. **A3/A6** — README + refreshed ARCHITECTURE.md + packaging config.
 7. Feature work from §5, starting with the MusicBrainz tag fetch.
+
+## 7. Remediation status (updated 2026-11-24)
+
+- **Fixed** (commit `299838d` + follow-up `42dd389`): B1–B9, S1, S5 (CSP), S6–S9, B2/B4/B5/B6/B7 (B7 completed in the follow-up: the names component is now compared and the cache length check matches the 3-part signature).
+- **Fixed** (this pass): **S2** — Electron upgraded 33.4.11 → 45.5.0 (pinned; `allowScripts` kept in sync), plus `music-metadata` 10 → 12.8.3 clearing both npm audit vulnerabilities (high: crafted-file DoS in the tag reader). **S3** — IPC trust boundary in [src/trust.js](src/trust.js): file channels (`fs:readImageB64`, `fs:deleteFile`, `art:writeFile`, `art:fetch*`, `lyrics:readLrc`/`writeLrc`, `changes:*`, `library:renameArtist`, `shell:open`) now only accept paths inside the opened library root or dialog-returned paths; `shell:openExternal` is `http(s)`-only; `art:writeFile` base names are whitelisted; `fs:deleteFile` is sidecar/art-extensions only; `fs:readImageB64` sniffs image magic bytes and caps size; `will-navigate`/`setWindowOpenHandler` deny navigation; unused `dialog:openFile` channel removed. Unit-tested in [test/trust.test.js](test/trust.test.js).
+- **Residual, accepted**: `tags:*`, `art:extract`/`art:embed`, `flaccheck:*`, `remux:*` channels still accept arbitrary paths by design (they are the app's core function and only ever receive model paths from the renderer); Q1/A1 main-thread blocking remains the biggest open item.
