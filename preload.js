@@ -16,7 +16,7 @@ const channels = [
   'remux:plan', 'remux:run',
   'changes:draft', 'changes:append',
   'dialog:openFolder', 'dialog:openImage', 'dialog:openFile',
-  'shell:open', 'shell:openExternal', 'fs:readImageB64',
+  'shell:open', 'shell:openExternal', 'fs:readImageB64', 'fs:deleteFile',
 ];
 
 contextBridge.exposeInMainWorld('albuman', {

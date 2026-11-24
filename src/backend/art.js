@@ -71,14 +71,16 @@ function encodeImage(data) {
   if (fmt === 'JPEG') return [Buffer.from(data), 'jpg'];
   if (fmt === 'PNG') return [Buffer.from(data), 'png'];
   // WEBP/GIF -> JPEG q92 via ffmpeg
-  const tmpIn = path.join(require('os').tmpdir(), `albuman-in-${Date.now()}.img`);
-  const tmpOut = path.join(require('os').tmpdir(), `albuman-out-${Date.now()}.jpg`);
+  const os = require('os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'albuman-'));
+  const tmpIn = path.join(dir, 'in.img');
+  const tmpOut = path.join(dir, 'out.jpg');
   try {
     fs.writeFileSync(tmpIn, data);
     const r = spawnSync('ffmpeg', ['-v', 'error', '-nostdin', '-y', '-i', tmpIn, '-pix_fmt', 'yuvj420p', '-q:v', '2', tmpOut], { timeout: 30000 });
     if (r.error || r.status !== 0) throw new Error('convert failed');
     return [fs.readFileSync(tmpOut), 'jpg'];
-  } finally { try { fs.unlinkSync(tmpIn); } catch {} try { fs.unlinkSync(tmpOut); } catch {} }
+  } finally { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} }
 }
 function writeArtFile(folder, data, baseName, overwrite = true) {
   const [bytes, ext] = encodeImage(data);
@@ -106,6 +108,7 @@ async function downloadCandidate(url, source) {
     if (!ct.startsWith('image/')) { log('Albuman.Art', 'warn', `${source}: non-image content-type ${ct}`); return null; }
     const ab = await res.arrayBuffer();
     const bytes = Buffer.from(ab);
+    if (bytes.length > 8 * 1024 * 1024) { log('Albuman.Art', 'warn', `${source}: image too large (${bytes.length} bytes)`); return null; }
     if (!validateImageBytes(bytes)) { log('Albuman.Art', 'warn', `${source}: invalid image bytes`); return null; }
     return bytes;
   } catch (e) { log('Albuman.Art', 'warn', `${source} download failed: ${e.message}`); return null; }
@@ -449,6 +452,16 @@ function mimeOfImage(data) {
   if (f === 'WEBP') return ['image/webp', 'jpg'];
   return ['image/jpeg', 'jpg'];
 }
+function apicPictureType(data) {
+  // APIC frame data: [enc(1)] [mime null-terminated] [picture type(1)] ...
+  if (!data || !data.length) return null;
+  let i = 1; // skip encoding byte
+  while (i < data.length && data[i] !== 0) i++;
+  i++; // skip null terminator
+  if (i >= data.length) return null;
+  return data[i];
+}
+
 async function embedArt(filePath, imageBytes, picType = 3) {
   const ext = path.extname(String(filePath)).toLowerCase();
   const [mime] = mimeOfImage(imageBytes);
@@ -465,7 +478,9 @@ async function embedArt(filePath, imageBytes, picType = 3) {
         try { fs.statSync(String(filePath)); } catch { return false; }
         tag = { ver: 3, flags: 0, frames: [], audioOffset: 0 };
       }
-      tag.frames = tag.frames.filter(f => f.id !== 'APIC');
+      // Replace only the APIC frame(s) of the same picture type, preserving
+      // other embedded artwork (back covers, booklets, logotypes, ...).
+      tag.frames = tag.frames.filter(f => !(f.id === 'APIC' && apicPictureType(f.data) === picType));
       tag.frames.push({
         id: 'APIC',
         data: id3bin.apicFrameData(mime === 'image/png' ? 'image/png' : 'image/jpeg', picType, '', Buffer.from(imageBytes), tag.ver),
@@ -475,7 +490,9 @@ async function embedArt(filePath, imageBytes, picType = 3) {
     }
     if (!hasFfmpeg()) return false;
     // Generic: ffmpeg attach cover via temp file
-    const tmpImg = path.join(require('os').tmpdir(), `albuman-cover-${Date.now()}${mime === 'image/png' ? '.png' : '.jpg'}`);
+    const os = require('os');
+    const imgDir = fs.mkdtempSync(path.join(os.tmpdir(), 'albuman-'));
+    const tmpImg = path.join(imgDir, `cover${mime === 'image/png' ? '.png' : '.jpg'}`);
     const tmpOut = String(filePath) + '.albuman-arttmp' + ext;
     try {
       fs.writeFileSync(tmpImg, imageBytes);
@@ -487,7 +504,7 @@ async function embedArt(filePath, imageBytes, picType = 3) {
       if (r.error || r.status !== 0) { try { fs.unlinkSync(tmpOut); } catch {} return false; }
       fs.renameSync(tmpOut, String(filePath));
       return true;
-    } finally { try { fs.unlinkSync(tmpImg); } catch {} }
+    } finally { try { fs.rmSync(imgDir, { recursive: true, force: true }); } catch {} }
   } catch (e) { log('Albuman.Art', 'warn', `embed failed ${filePath}: ${e.message}`); return false; }
 }
 function hasFfmpeg() {

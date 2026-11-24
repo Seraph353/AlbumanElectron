@@ -6,7 +6,7 @@ const { appdataBase, log } = require('./util');
 const tags = require('./tags');
 const lyrics = require('./lyrics');
 
-const CACHE_VERSION = 2;
+const CACHE_VERSION = 3;
 const SCANNER_EXTS = new Set(['.mp3', '.flac', '.m4a', '.aac', '.wma', '.ogg', '.opus', '.wav']);
 const ALBUM_ART_NAMES = [
   'folder.jpg', 'folder.png', 'folder.jpeg', 'cover.jpg', 'cover.png',
@@ -226,6 +226,7 @@ function cachePath() { return path.join(appdataBase(), 'library_cache.json'); }
 function folderSignature(root) {
   const artNames = new Set([...ALBUM_ART_NAMES, ...ARTIST_ART_NAMES].map(s => s.toLowerCase()));
   let count = 0, newest = 0.0;
+  const names = [];
   const stack = [String(root)];
   while (stack.length) {
     const d = stack.pop();
@@ -240,6 +241,7 @@ function folderSignature(root) {
         const counted = SCANNER_EXTS.has(ext) || ext === '.lrc' || artNames.has(e.name.toLowerCase());
         if (!counted) continue;
         count++;
+        names.push(e.name);
         try {
           const mt = fs.statSync(full).mtimeMs / 1000;
           if (mt > newest) newest = mt;
@@ -247,7 +249,8 @@ function folderSignature(root) {
       } catch {}
     }
   }
-  return [count, newest];
+  names.sort();
+  return [count, newest, names.join('\u0001')];
 }
 async function saveLibraryCache(root, artists, signature) {
   const sig = signature || folderSignature(root);

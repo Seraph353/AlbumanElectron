@@ -285,7 +285,7 @@ async function fetchLyricsText(meta, allowScraping = true) {
         }
       } else if (spec.type === 'lyrics_lrclib') {
         const base = (spec.base_url || '').trim();
-        if (!base) continue;
+        if (!base || !/^https?:\/\//i.test(base)) continue;
         const label = spec.name || 'custom';
         let r = await lrclibExact(base, meta);
         if (!r) r = await lrclibSearch(base, meta);

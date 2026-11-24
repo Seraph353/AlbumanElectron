@@ -85,7 +85,7 @@ async function runRemux(plan, opts = {}) {
   // verify
   const ver = verifyResult(src, tmp, plan.report);
   if (!ver.ok) { try { fs.unlinkSync(tmp); } catch {} return { ok: false, message: ver.message, target_size: 0, backup: null, replaced: false }; }
-  copyMetadata(plan.report, tmp);
+  await copyMetadata(plan.report, tmp);
   copyMode(src, tmp);
   let size = 0;
   try { size = fs.statSync(tmp).size; } catch {}
@@ -140,20 +140,19 @@ function verifyResult(source, candidate, report) {
   }
   return { ok: true, message: 'verified' };
 }
-function copyMetadata(report, candidate) {
+async function copyMetadata(report, candidate) {
   // delete container-only keys via ffmpeg metadata strip is already handled by -map_metadata 0 at encode;
   // here: copy source pictures if candidate has none.
   try {
-    mm.parseFile(candidate).then(async (md) => {
-      const pics = (md.common && md.common.picture) || [];
-      if (pics.length || !report) return;
-      const art = require('./art');
-      const emb = await art.extractEmbeddedArt(report.path);
-      if (emb && emb.data) {
-        try { await art.embedArt(candidate, emb.data); } catch (e) { log('albuman.remux', 'warn', `picture copy failed: ${e.message}`); }
-      }
-    }).catch(() => {});
-  } catch {}
+    const md = await mm.parseFile(candidate);
+    const pics = (md && md.common && md.common.picture) || [];
+    if (pics.length || !report) return;
+    const art = require('./art');
+    const emb = await art.extractEmbeddedArt(report.path);
+    if (emb && emb.data) {
+      try { await art.embedArt(candidate, emb.data); } catch (e) { log('albuman.remux', 'warn', `picture copy failed: ${e.message}`); }
+    }
+  } catch (e) { log('albuman.remux', 'warn', `copyMetadata failed: ${e.message}`); }
 }
 function copyMode(source, candidate) {
   try {

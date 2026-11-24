@@ -405,9 +405,10 @@ function wireArtistArt() {
       refreshArtistArt();
     }
   };
-  $('btn-artist-remove').onclick = () => {
+  $('btn-artist-remove').onclick = async () => {
     const a = state.curArtist; if (!a) return;
-    if (!confirm('Remove artist art?')) return;
+    if (!confirm('Remove artist art? This deletes the file on disk.')) return;
+    if (a.art_file) { try { await api('fs:deleteFile', a.art_file); } catch {} }
     a.art_file = null; refreshArtistArt();
   };
   $('btn-artist-rename').onclick = openRenameArtist;
@@ -539,9 +540,10 @@ function wireLyrics() {
   };
   $('btn-lyrics-delete').onclick = async () => {
     const t = currentLyricTrack(); if (!t || !t.lrc_path) return;
-    if (!confirm('Delete .lrc?')) return;
-    // deletion via main shell? use fetch to delete is not exposed; do it via save empty + manual note
-    $('lyrics-status').textContent = 'Delete the file from your file manager (kept safe).';
+    if (!confirm('Delete .lrc? This deletes the file on disk.')) return;
+    try { await api('fs:deleteFile', t.lrc_path); } catch {}
+    t.lrc_path = null; $('lyrics-status').textContent = 'deleted';
+    refreshLyricsTab(); renderTree();
   };
   $('btn-lyrics-instr').onclick = async () => {
     const t = currentLyricTrack(); if (!t) return;
@@ -600,6 +602,7 @@ async function loadLyricsEditor() {
 async function fetchSingleLyric() {
   const t = currentLyricTrack(); if (!t) return;
   $('lyrics-status').textContent = 'Fetching…';
+  try {
   const r = await api('lyrics:fetch', { title: t.title, artist: t.artist, album: t.album, duration: t.duration }, true);
   if (r.status === 'ok') {
     if (r.source === 'lrclib') {
@@ -615,6 +618,7 @@ async function fetchSingleLyric() {
     t.instrumental = true;
     $('lyrics-status').textContent = 'instrumental';
   } else $('lyrics-status').textContent = 'not found';
+  } catch (e) { $('lyrics-status').textContent = `error: ${e && e.message ? e.message : e}`; }
   refreshLyricsTab(); renderTree();
 }
 async function fetchAllMissing() {
@@ -854,7 +858,7 @@ async function openRestore() {
     const s = m.querySelector('#m-s').value;
     if (!s) return;
     const paths = (state.curAlbum.tracks || []).map(t => t.path);
-    const [n, errors] = await api('tags:restore', paths, state.root, null).catch(() => [0, ['failed']]);
+    const [n, errors] = await api('tags:restore', paths, state.root, s).catch(() => [0, ['failed']]);
     m.querySelector('#m-err').textContent = `restored ${n}; ${errors.join('; ')}`;
     refreshTagsTab();
   };
@@ -953,12 +957,14 @@ async function openFlacWindow() {
     if (!needing.length) { m.querySelector('#f-report').textContent = 'nothing needs remux'; return; }
     if (!confirm(`Remux ${needing.length} file(s)?`)) return;
     try {
+      let ok = 0, fail = 0, fails = [];
       for (const r of needing) {
         const plan = await api('remux:plan', r.path, {});
-        if (!plan.ok) continue;
-        await api('remux:run', plan, { replace });
+        if (!plan.ok) { fail++; fails.push(`${r.path}: ${plan.reason || 'plan failed'}`); continue; }
+        try { await api('remux:run', plan, { replace }); ok++; }
+        catch (e) { fail++; fails.push(`${r.path}: ${String((e && e.message) || e)}`); }
       }
-      m.querySelector('#f-report').textContent = 'remux done — rescan to refresh';
+      m.querySelector('#f-report').textContent = `remux done: ${ok} ok, ${fail} failed — rescan to refresh` + (fails.length ? ' | ' + fails.slice(0,5).join('; ') : '');
     } catch (e) {
       m.querySelector('#f-report').textContent = `remux failed: ${String((e && e.message) || e)}`;
     }

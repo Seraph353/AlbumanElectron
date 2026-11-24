@@ -28,8 +28,11 @@ function loadSettings() {
 
 function saveSettings(obj) {
   try {
-    fs.writeFileSync(settingsPath(), JSON.stringify(obj, null, 2), 'utf8');
-  } catch {}
+    const p = settingsPath();
+    const tmp = p + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(obj, null, 2), 'utf8');
+    fs.renameSync(tmp, p);
+  } catch { try { fs.unlinkSync(settingsPath() + '.tmp'); } catch {} }
 }
 
 function getSetting(key, fallback) {

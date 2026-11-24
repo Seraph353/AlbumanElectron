@@ -688,19 +688,21 @@ async function writeTags(filePath, changes) {
     } catch (e) { log('Albuman.Tags', 'warn', `id3 fallback failed ${filePath}: ${e.message}`); }
     return false;
   }
-  // Non-MP3: ffmpeg stream-copy rewrite.
+  // Non-MP3: ffmpeg stream-copy rewrite. Preserve all existing metadata
+  // (-map_metadata 0) and apply only the requested overrides, so non-canonical
+  // fields (REPLAYGAIN_*, custom comments, embedded lyrics, foreign atoms)
+  // survive. ffmpeg has no per-key delete, so a null value is written as an
+  // empty value rather than removed.
   if (!haveFfmpeg()) { log('Albuman.Tags', 'warn', `no ffmpeg to write ${filePath}`); return false; }
-  let current;
-  try { current = await readInfo(filePath); } catch { return false; }
-  const merged = { ...(current.values || {}) };
-  for (const [k, v] of Object.entries(kept)) {
-    if (v == null) delete merged[k];
-    else merged[k] = v;
-  }
   const args = ['-v', 'error', '-nostdin', '-y', '-i', String(filePath),
-    '-map', '0', '-c', 'copy', '-map_metadata', '-1'];
-  for (const [k, arr] of Object.entries(merged)) {
+    '-map', '0', '-c', 'copy', '-map_metadata', '0'];
+  for (const [k, v] of Object.entries(kept)) {
     const fkey = FFMPEG_KEY[k] || k;
+    if (v == null) {
+      args.push('-metadata', `${fkey}=`);
+      continue;
+    }
+    const arr = Array.isArray(v) ? v : [v];
     if (FIELD_BY_KEY[k] && FIELD_BY_KEY[k].kind === 'list') {
       for (const val of arr) args.push('-metadata', `${fkey}=${val}`);
     } else if (NUMBERED_KEYS.has(k)) {

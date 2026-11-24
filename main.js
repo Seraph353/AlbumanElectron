@@ -71,8 +71,13 @@ handle('library:loadCache', (root) => backend.library.loadLibraryCache(root));
 handle('library:saveCache', (root, artists, sig) => backend.library.saveLibraryCache(root, artists, sig));
 handle('library:reloadTrack', (trackPath) => backend.library.reloadTrackTags(trackPath));
 handle('library:renameArtist', (oldFolder, newName) => {
-  const clean = String(newName == null ? '' : newName).trim().replace(/[\\/]/g, '').trim();
+  const raw = String(newName == null ? '' : newName).trim();
+  const clean = raw.replace(/[\\/]/g, '').trim();
   if (!clean) throw new Error('name cannot be empty');
+  if (clean === '.' || clean === '..' || clean.includes('..')) throw new Error('invalid name');
+  if (/[. ]$/.test(clean)) throw new Error('name cannot end with dot or space');
+  const reserved = new Set(['CON','PRN','AUX','NUL','COM1','COM2','COM3','COM4','COM5','COM6','COM7','COM8','COM9','LPT1','LPT2','LPT3','LPT4','LPT5','LPT6','LPT7','LPT8','LPT9']);
+  if (reserved.has(clean.toUpperCase())) throw new Error('reserved name');
   const st = fs.statSync(String(oldFolder));
   if (!st.isDirectory()) throw new Error('artist folder not found');
   const dest = path.join(path.dirname(String(oldFolder)), clean);
@@ -83,6 +88,13 @@ handle('library:renameArtist', (oldFolder, newName) => {
   fs.renameSync(String(oldFolder), dest);
   backend.util.log('Albuman.Library', 'info', `renamed artist ${oldFolder} -> ${dest}`);
   return dest;
+});
+
+handle('fs:deleteFile', (filePath) => {
+  const p = String(filePath || '');
+  if (!p) throw new Error('no path');
+  try { if (fs.statSync(p).isFile()) fs.unlinkSync(p); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  return true;
 });
 
 handle('tags:read', (p) => backend.tags.readInfo(p));
