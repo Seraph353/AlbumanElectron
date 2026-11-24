@@ -1,0 +1,27 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+const channels = [
+  'library:scan', 'library:signature', 'library:loadCache', 'library:saveCache', 'library:reloadTrack', 'library:renameArtist',
+  'tags:read', 'tags:write', 'tags:validate', 'tags:plan', 'tags:parsePaste',
+  'tags:backup', 'tags:restore', 'tags:sessions', 'tags:readManifest',
+  'tags:writeLyrics', 'tags:setPictureType',
+  'lyrics:fetch', 'lyrics:readLrc', 'lyrics:writeLrc', 'lyrics:isSynced', 'lyrics:toPlain',
+  'lyrics:markInstr', 'lyrics:unmarkInstr', 'lyrics:isInstr',
+  'art:fetchAlbum', 'art:fetchArtist', 'art:albumChoices', 'art:artistChoices',
+  'art:writeFile', 'art:extract', 'art:embed', 'art:validate',
+  'sources:ids', 'sources:resolve', 'sources:label',
+  'settings:get', 'settings:set',
+  'repair:scanFile', 'repair:repairFile', 'repair:repairPaths',
+  'flaccheck:probe', 'flaccheck:checkPaths', 'flaccheck:spectrogram',
+  'remux:plan', 'remux:run',
+  'changes:draft', 'changes:append',
+  'dialog:openFolder', 'dialog:openImage', 'dialog:openFile',
+  'shell:open', 'shell:openExternal', 'fs:readImageB64',
+];
+
+contextBridge.exposeInMainWorld('albuman', {
+  invoke: (channel, ...args) => {
+    if (!channels.includes(channel)) return Promise.reject(new Error('unknown channel ' + channel));
+    return ipcRenderer.invoke(channel, ...args);
+  },
+});

@@ -1,0 +1,23 @@
+{
+  "name": "albuman-electron",
+  "version": "1.0.0",
+  "description": "Albuman — folder-based music library manager (Electron port of the Python Albuman backend)",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev",
+    "test": "node --test test/*.test.js",
+    "flaccheck": "node cli/flaccheck.js",
+    "changes": "node cli/changes.js"
+  },
+  "dependencies": {
+    "music-metadata": "^10.4.1",
+    "node-id3": "^0.2.9"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0"
+  },
+  "allowScripts": {
+    "electron@33.4.11": true
+  }
+}

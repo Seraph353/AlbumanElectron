@@ -1,0 +1,335 @@
+'use strict';
+// Library scan + cache — port of albuman/library.py (BACKEND.md §3).
+const fs = require('fs');
+const path = require('path');
+const { appdataBase, log } = require('./util');
+const tags = require('./tags');
+const lyrics = require('./lyrics');
+
+const CACHE_VERSION = 2;
+const SCANNER_EXTS = new Set(['.mp3', '.flac', '.m4a', '.aac', '.wma', '.ogg', '.opus', '.wav']);
+const ALBUM_ART_NAMES = [
+  'folder.jpg', 'folder.png', 'folder.jpeg', 'cover.jpg', 'cover.png',
+  'cover.jpeg', 'front.jpg', 'front.png', 'front cover.jpg', 'albumart.jpg',
+  'albumart.png', 'albumartsmall.jpg',
+];
+const ARTIST_ART_NAMES = ['artist.jpg', 'artist.png', 'artist.jpeg'];
+
+function sortByLower(arr) { return arr.sort((a, b) => a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : 0); }
+
+function findArt(folder, names) {
+  try {
+    const entries = fs.readdirSync(folder, { withFileTypes: true });
+    const map = new Map();
+    for (const e of entries) {
+      try { if (e.isFile()) map.set(e.name.toLowerCase(), path.join(folder, e.name)); } catch {}
+    }
+    for (const n of names) {
+      const hit = map.get(n.toLowerCase());
+      if (hit) return hit;
+    }
+  } catch {}
+  return null;
+}
+const findAlbumArt = (folder) => findArt(folder, ALBUM_ART_NAMES);
+const findArtistArt = (folder) => findArt(folder, ARTIST_ART_NAMES);
+
+const TRACK_NUM_RE = /^\s*(\d{1,3})(?:\s*[-._]\s*|\s+)/;
+function parseTrackNumber(filename) {
+  const m = TRACK_NUM_RE.exec(path.basename(String(filename)));
+  if (!m) return null;
+  const n = parseInt(m[1], 10);
+  return Number.isFinite(n) ? n : null;
+}
+function parseTitleFromFilename(filename) {
+  const base = path.basename(String(filename));
+  const stem = base.includes('.') ? base.slice(0, base.lastIndexOf('.')) : base;
+  let s = stem;
+  const m = TRACK_NUM_RE.exec(s);
+  if (m) s = s.slice(m[0].length);
+  return s.replace(/[\s\t\n\r]+/g, ' ').trim();
+}
+function firstOf(values) {
+  if (!Array.isArray(values) || !values.length) return null;
+  try {
+    const s = String(values[0]).replace(/^\0+|\0+$/g, '').trim();
+    return s.length ? s : null;
+  } catch { return null; }
+}
+function coreValues(filePath, values) {
+  const v = values || {};
+  const title = firstOf(v.title) || parseTitleFromFilename(filePath);
+  let artist = firstOf(v.artist);
+  if (!artist) {
+    const parent = path.dirname(String(filePath));
+    const pp = path.basename(path.dirname(parent));
+    artist = pp || path.basename(parent);
+  }
+  const album = firstOf(v.album) || path.basename(path.dirname(String(filePath)));
+  return { title, artist, album };
+}
+
+const LRC_SYNC_RE = /^\s*(?:\[\d{1,2}:\d{2}(?:[.,]\d{1,3})?\])+/;
+function lrcSynced(text) {
+  for (const line of String(text || '').split('\n')) {
+    if (!LRC_SYNC_RE.test(line)) continue;
+    const body = line.replace(/^\s*(?:\[\d{1,2}:\d{2}(?:[.,]\d{1,3})?\])+/g, '').trim();
+    if (body) return true;
+  }
+  return false;
+}
+function findLrc(audioPath) {
+  const dir = path.dirname(String(audioPath));
+  const base = path.basename(String(audioPath));
+  const stem = base.includes('.') ? base.slice(0, base.lastIndexOf('.')) : base;
+  const cands = [path.join(dir, stem + '.lrc')];
+  // candidate 1: suffix replaced (same as stem+'.lrc' for normal names); check twice per spec
+  const alt = String(audioPath).replace(/\.[^.]*$/, '.lrc');
+  if (!cands.includes(alt)) cands.unshift(alt);
+  for (const c of cands) {
+    try {
+      if (fs.statSync(c).isFile()) {
+        let synced = null;
+        try {
+          const text = fs.readFileSync(c, 'utf8');
+          synced = lrcSynced(text);
+        } catch { synced = null; }
+        return { lrcPath: c, lrcSynced: synced };
+      }
+    } catch {}
+  }
+  return { lrcPath: null, lrcSynced: null };
+}
+
+function audioFilesIn(folder) {
+  let out = [];
+  let entries;
+  try { entries = fs.readdirSync(folder, { withFileTypes: true }); }
+  catch { return out; }
+  const names = sortByLower(entries.map(e => e.name));
+  const byName = new Map(entries.map(e => [e.name, e]));
+  for (const name of names) {
+    const e = byName.get(name);
+    const full = path.join(folder, name);
+    try {
+      if (e.isFile()) {
+        if (SCANNER_EXTS.has(path.extname(name).toLowerCase())) out.push(full);
+      } else if (e.isDirectory()) {
+        let sub;
+        try { sub = fs.readdirSync(full, { withFileTypes: true }); } catch { continue; }
+        if (sub.some(s => { try { return s.isDirectory(); } catch { return false; } })) continue;
+        const subNames = sortByLower(sub.filter(s => { try { return s.isFile(); } catch { return false; } }).map(s => s.name));
+        for (const sn of subNames) {
+          if (SCANNER_EXTS.has(path.extname(sn).toLowerCase())) out.push(path.join(full, sn));
+        }
+      }
+    } catch {}
+  }
+  return out;
+}
+
+async function scanLibrary(root) {
+  if (!root) return [];
+  try { if (!fs.statSync(String(root)).isDirectory()) return []; } catch { return []; }
+  let instrSet = new Set();
+  try { instrSet = lyrics.instrumentalSet(); } catch { instrSet = new Set(); }
+  let artistEntries;
+  try {
+    artistEntries = fs.readdirSync(String(root), { withFileTypes: true })
+      .filter(e => { try { return e.isDirectory(); } catch { return false; } });
+  } catch { return []; }
+  const artistNames = sortByLower(artistEntries.map(e => e.name));
+  const artists = [];
+  for (const aname of artistNames) {
+    const afolder = path.join(String(root), aname);
+    const artFile = findArtistArt(afolder);
+    let albumEntries;
+    try {
+      albumEntries = fs.readdirSync(afolder, { withFileTypes: true })
+        .filter(e => { try { return e.isDirectory(); } catch { return false; } });
+    } catch { continue; }
+    const albumNames = sortByLower(albumEntries.map(e => e.name));
+    const albums = [];
+    for (const bname of albumNames) {
+      const bfolder = path.join(afolder, bname);
+      const files = audioFilesIn(bfolder);
+      if (!files.length) continue;
+      const art = findAlbumArt(bfolder);
+      const tracks = [];
+      for (const f of files) {
+        let info = null;
+        try { info = await tags.readInfo(f); } catch (e) { info = tags.makeTagInfo(f, null, {}, [], null, false, null, String(e.message)); }
+        const cv = coreValues(f, info ? info.values : {});
+        const { lrcPath, lrcSynced: synced } = findLrc(f);
+        const key = lyrics.instrumentalKey(cv.title, cv.artist);
+        tracks.push({
+          index_num: parseTrackNumber(f),
+          title: cv.title, artist: cv.artist, album: cv.album,
+          duration: info ? info.duration : null,
+          path: String(f), lrc_path: lrcPath, lrc_synced: synced,
+          instrumental: !!(key && instrSet.has(key)),
+          pending_lyrics: null, pending_source: null, pending_url: null,
+          tags: info,
+        });
+      }
+      tracks.sort((a, b) => {
+        const ai = a.index_num == null ? 1000000 : a.index_num;
+        const bi = b.index_num == null ? 1000000 : b.index_num;
+        if (ai !== bi) return ai - bi;
+        const af = path.basename(a.path).toLowerCase(), bf = path.basename(b.path).toLowerCase();
+        return af < bf ? -1 : af > bf ? 1 : 0;
+      });
+      albums.push({ name: bname, folder: bfolder, artist: aname, art_file: art, tracks });
+    }
+    if (!albums.length) continue;
+    artists.push({ name: aname, folder: afolder, art_file: artFile, albums });
+  }
+  return artists;
+}
+
+// ---- album/artist derived counts ----
+function albumStats(album) {
+  const tracks = (album && album.tracks) || [];
+  let lyricsCount = 0, instrCount = 0, missingLyrics = 0, incomplete = 0, untaggable = 0;
+  for (const t of tracks) {
+    try { if (t.lrc_path && fs.statSync(t.lrc_path).isFile()) lyricsCount++; } catch {}
+    if (t.instrumental) instrCount++;
+    else if (!t.lrc_path) missingLyrics++;
+    const info = t.tags;
+    if (!info || !info.backend) untaggable++;
+    else if (tags.tagMissing(info).length) incomplete++;
+  }
+  return { lyrics_count: lyricsCount, instrumental_count: instrCount, missing_lyrics_count: missingLyrics, incomplete_tags_count: incomplete, untaggable_count: untaggable };
+}
+function consensus(album, key) {
+  const seen = [];
+  for (const t of ((album && album.tracks) || [])) {
+    const info = t.tags;
+    if (!info || !info.backend) continue;
+    const v = tags.tagText(info, key);
+    if (!seen.includes(v)) seen.push(v);
+  }
+  return seen.length === 1 ? seen[0] : '';
+}
+function agreesOn(album, key) {
+  const set = new Set();
+  for (const t of ((album && album.tracks) || [])) {
+    const info = t.tags;
+    if (!info || !info.backend) continue;
+    set.add(tags.tagText(info, key));
+  }
+  return set.size <= 1;
+}
+
+// ---- cache ----
+function cachePath() { return path.join(appdataBase(), 'library_cache.json'); }
+function folderSignature(root) {
+  const artNames = new Set([...ALBUM_ART_NAMES, ...ARTIST_ART_NAMES].map(s => s.toLowerCase()));
+  let count = 0, newest = 0.0;
+  const stack = [String(root)];
+  while (stack.length) {
+    const d = stack.pop();
+    let entries;
+    try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { continue; }
+    for (const e of entries) {
+      const full = path.join(d, e.name);
+      try {
+        if (e.isDirectory()) { stack.push(full); continue; }
+        if (!e.isFile()) continue;
+        const ext = path.extname(e.name).toLowerCase();
+        const counted = SCANNER_EXTS.has(ext) || ext === '.lrc' || artNames.has(e.name.toLowerCase());
+        if (!counted) continue;
+        count++;
+        try {
+          const mt = fs.statSync(full).mtimeMs / 1000;
+          if (mt > newest) newest = mt;
+        } catch {}
+      } catch {}
+    }
+  }
+  return [count, newest];
+}
+async function saveLibraryCache(root, artists, signature) {
+  const sig = signature || folderSignature(root);
+  const payload = {
+    root: String(root),
+    cache_version: CACHE_VERSION,
+    signature: sig,
+    artists: (artists || []).map(a => ({
+      name: a.name, folder: a.folder, art_file: a.art_file,
+      albums: (a.albums || []).map(b => ({
+        name: b.name, folder: b.folder, artist: b.artist, art_file: b.art_file,
+        tracks: (b.tracks || []).map(t => ({
+          index_num: t.index_num, title: t.title, artist: t.artist, album: t.album,
+          duration: t.duration, path: t.path, lrc_path: t.lrc_path, lrc_synced: t.lrc_synced,
+          tags: t.tags ? tags.toPayload(t.tags) : null,
+        })),
+      })),
+    })),
+  };
+  try { fs.writeFileSync(cachePath(), JSON.stringify(payload), 'utf8'); } catch (e) {
+    log('Albuman.Library', 'warn', `cache save failed: ${e.message}`);
+  }
+  return true;
+}
+function loadLibraryCache(root) {
+  try {
+    const raw = fs.readFileSync(cachePath(), 'utf8');
+    const data = JSON.parse(raw);
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+    if (String(data.root) !== String(root)) return null;
+    if (data.cache_version !== CACHE_VERSION) return null;
+    if (!Array.isArray(data.signature) || data.signature.length !== 2) return null;
+    const fresh = folderSignature(root);
+    if (fresh[0] !== data.signature[0] || Math.abs(fresh[1] - data.signature[1]) > 1e-6) return null;
+    let instrSet = new Set();
+    try { instrSet = lyrics.instrumentalSet(); } catch {}
+    const artists = (data.artists || []).map(a => ({
+      name: a.name, folder: a.folder, art_file: a.art_file || null,
+      albums: (a.albums || []).map(b => ({
+        name: b.name, folder: b.folder, artist: b.artist, art_file: b.art_file || null,
+        tracks: (b.tracks || []).map(t => {
+          let info = t.tags ? tags.fromPayload(t.path, t.tags) : null;
+          if (info && info.backend == null && info.error == null) {
+            info = tags.makeTagInfo(t.path, null, info.values, info.pictures, info.lyrics, info.lyrics_synced, info.duration, 'not scanned yet');
+          }
+          const key = lyrics.instrumentalKey(t.title, t.artist);
+          return {
+            index_num: t.index_num, title: t.title, artist: t.artist, album: t.album,
+            duration: t.duration, path: t.path, lrc_path: t.lrc_path, lrc_synced: t.lrc_synced,
+            instrumental: !!(key && instrSet.has(key)),
+            pending_lyrics: null, pending_source: null, pending_url: null,
+            tags: info,
+          };
+        }),
+      })),
+    }));
+    return artists;
+  } catch { return null; }
+}
+async function reloadTrackTags(trackPath) {
+  const info = await tags.readInfo(trackPath);
+  const cv = coreValues(trackPath, info ? info.values : {});
+  const { lrcPath, lrcSynced: synced } = findLrc(trackPath);
+  let instr = false;
+  try {
+    const key = lyrics.instrumentalKey(cv.title, cv.artist);
+    instr = !!(key && lyrics.instrumentalSet().has(key));
+  } catch {}
+  return {
+    index_num: parseTrackNumber(trackPath),
+    title: cv.title, artist: cv.artist, album: cv.album,
+    duration: info ? info.duration : null,
+    path: String(trackPath), lrc_path: lrcPath, lrc_synced: synced,
+    instrumental: instr, pending_lyrics: null, pending_source: null, pending_url: null,
+    tags: info,
+  };
+}
+
+module.exports = {
+  SCANNER_EXTS: [...SCANNER_EXTS], ALBUM_ART_NAMES, ARTIST_ART_NAMES,
+  findAlbumArt, findArtistArt,
+  parseTrackNumber, parseTitleFromFilename, coreValues, lrcSynced, findLrc,
+  audioFilesIn, scanLibrary, albumStats, consensus, agreesOn,
+  folderSignature, saveLibraryCache, loadLibraryCache, reloadTrackTags, cachePath,
+};

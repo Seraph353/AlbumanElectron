@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Albuman</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+  <aside id="sidebar">
+    <div class="brand"><span class="brand-dot"></span><span class="brand-name">Albuman</span></div>
+    <div class="lib-card">
+      <div class="lib-row">
+        <button id="btn-open" class="btn primary" title="Open library root">Open library</button>
+        <button id="btn-rescan" class="btn ghost" title="Force rescan">Rescan</button>
+      </div>
+      <div id="root-label" class="muted ellipsis">no library</div>
+    </div>
+    <div class="side-label">Library</div>
+    <input id="tree-filter" type="search" placeholder="Search artists / albums…" aria-label="Filter library">
+    <div id="tree" role="tree" aria-label="Artists and albums"></div>
+    <div class="side-footer muted">Music library manager · tags, art, lyrics</div>
+  </aside>
+
+  <div id="content">
+    <header id="topbar">
+      <div class="context">
+        <div id="context-title">Home</div>
+        <div id="context-sub" class="muted">Pick a library to get started</div>
+      </div>
+      <div class="top-actions">
+        <button id="btn-flac" class="btn ghost" title="FLAC Check & Remux">FLAC Check</button>
+        <button id="btn-repair" class="btn ghost" title="Repair Tags & Covers">Repair</button>
+        <button id="btn-bulk" class="btn ghost" title="Bulk actions">Bulk</button>
+        <button id="btn-changes" class="btn ghost" title="Draft change log">Changes</button>
+        <button id="btn-settings" class="btn ghost" title="Settings">Settings</button>
+      </div>
+    </header>
+
+    <nav id="tabs" aria-label="Features">
+      <button data-tab="home" id="tabbtn-home" class="tabbtn active">⌂ Home</button>
+      <button id="tabbtn-back" class="tabbtn back" hidden>← Artist</button>
+      <button data-tab="artistart" id="tabbtn-artistart" class="tabbtn">Artist</button>
+      <button data-tab="albumart" id="tabbtn-albumart" class="tabbtn">Album Art</button>
+      <button data-tab="lyrics" id="tabbtn-lyrics" class="tabbtn edit">♪ Lyrics</button>
+      <button data-tab="tags" id="tabbtn-tags" class="tabbtn edit">✎ Tags</button>
+    </nav>
+
+    <main id="main-pane">
+      <div id="album-banner" class="card" hidden>
+        <img id="banner-art" alt="album art">
+        <div class="banner-meta">
+          <div id="banner-title">No album selected</div>
+          <div id="banner-sub" class="muted"></div>
+          <div id="banner-chips" class="chips"></div>
+        </div>
+      </div>
+      <section id="tab-home" class="tab active">
+        <div class="hero card">
+          <div class="hero-cover">♪</div>
+          <div class="hero-meta">
+            <h2 id="home-title">Welcome to Albuman</h2>
+            <p id="home-sub" class="muted">Open a library rooted at <code>&lt;Artist&gt;/&lt;Album&gt;/</code> to manage covers, lyrics and tags.</p>
+            <div id="home-stats" class="chips"></div>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <h3>What to do first</h3>
+            <ol class="steps">
+              <li>Press <b>Open library</b> and choose your music root.</li>
+              <li>Select an artist in the sidebar to open their page.</li>
+              <li>Pick an album on the artist page — album tabs appear then.</li>
+            </ol>
+          </div>
+          <div class="card">
+            <h3>Where things live</h3>
+            <ul class="steps">
+              <li><b>Artist</b> — needs an artist selected. Change photo, rename, browse albums.</li>
+              <li><b>Album Art, Lyrics &amp; Tags</b> — need an album selected (pick one on the artist page).</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section id="tab-albumart" class="tab">
+        <div class="card">
+          <h3>Cover actions</h3>
+          <div class="action-grid">
+            <button id="btn-album-set" class="btn">Set Album Art…</button>
+            <button id="btn-album-dl" class="btn primary">Download Album Art…</button>
+            <button id="btn-album-extract" class="btn ghost">Extract from Tags</button>
+            <button id="btn-album-embed" class="btn ghost">Embed into Files</button>
+            <button id="btn-album-remove" class="btn danger-ghost">Remove</button>
+          </div>
+          <div id="album-status" class="status"></div>
+        </div>
+      </section>
+
+      <section id="tab-artistart" class="tab">
+        <div class="hero card">
+          <img id="artist-preview" alt="artist art">
+          <div class="hero-meta">
+            <h2 id="artist-title">No artist selected</h2>
+            <div id="artist-info" class="muted"></div>
+            <div id="artist-chips" class="chips"></div>
+            <div class="action-grid">
+              <button id="btn-artist-set" class="btn">Change photo…</button>
+              <button id="btn-artist-dl" class="btn primary">Download photo…</button>
+              <button id="btn-artist-rename" class="btn ghost">Rename artist…</button>
+              <button id="btn-artist-remove" class="btn danger-ghost">Remove photo</button>
+            </div>
+            <div id="artist-status" class="status"></div>
+          </div>
+        </div>
+        <div class="card albums-card">
+          <h3>Albums</h3>
+          <div id="album-grid" class="album-grid"></div>
+        </div>
+      </section>
+
+      <section id="tab-lyrics" class="tab">
+        <div class="card">
+          <div class="toolbar-row">
+            <select id="lyrics-track" aria-label="Track"></select>
+            <button id="btn-lyrics-fetch" class="btn">Fetch Lyrics</button>
+            <button id="btn-lyrics-fetch-all" class="btn primary">Fetch All Missing</button>
+            <button id="btn-lyrics-stop" class="btn ghost" disabled>Stop</button>
+          </div>
+          <div id="lyrics-progress" class="status"></div>
+          <div class="lyrics-grid">
+            <div>
+              <textarea id="lyrics-editor" rows="18" spellcheck="false" placeholder="LRC content…"></textarea>
+              <div class="toolbar-row wrap">
+                <button id="btn-lyrics-save" class="btn primary">Save .lrc</button>
+                <button id="btn-lyrics-strip" class="btn ghost">Strip Timestamps</button>
+                <button id="btn-lyrics-delete" class="btn danger-ghost">Delete .lrc</button>
+                <button id="btn-lyrics-instr" class="btn ghost">Mark Instrumental</button>
+                <button id="btn-lyrics-uninstr" class="btn ghost">Unmark Instrumental</button>
+                <button id="btn-lyrics-open" class="btn ghost">Open Folder</button>
+              </div>
+              <div id="lyrics-status" class="status"></div>
+            </div>
+            <div>
+              <h4>Tracks</h4>
+              <ul id="lyrics-list"></ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="tab-tags" class="tab">
+        <div class="tags-grid">
+          <div class="card">
+            <h4>Tracks <span class="muted">(Ctrl+click multi)</span></h4>
+            <ul id="tags-list" class="multisel"></ul>
+            <div class="toolbar-row wrap">
+              <button id="btn-tags-reload" class="btn ghost">Reload from Disk</button>
+              <button id="btn-tags-bulk" class="btn ghost">Bulk Edit…</button>
+              <button id="btn-tags-lyrics" class="btn ghost">Lyrics in Tags…</button>
+              <button id="btn-tags-restore" class="btn ghost">Restore Backup…</button>
+            </div>
+          </div>
+          <div class="card">
+            <h4>Album Fields <span class="muted">(applied to every track)</span></h4>
+            <div id="album-fields" class="fields"></div>
+            <h4>Track Fields <span class="muted">(applied to selection)</span></h4>
+            <div id="track-fields" class="fields"></div>
+            <div class="toolbar-row wrap">
+              <button id="btn-tags-save" class="btn primary">Save Tags</button>
+              <button id="btn-tags-clear" class="btn ghost">Clear Field…</button>
+              <button id="btn-tags-pictype" class="btn ghost">Artwork Type…</button>
+            </div>
+            <div id="tags-status" class="status"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer id="statusbar"><span id="status-text">Ready.</span></footer>
+  </div>
+</div>
+
+<!-- modal root -->
+<div id="modal-root"></div>
+
+<script src="renderer.js"></script>
+</body>
+</html>

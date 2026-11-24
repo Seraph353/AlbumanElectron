@@ -1,0 +1,1058 @@
+'use strict';
+/* Albuman Electron renderer — single window over the backend IPC bridge. */
+const api = (ch, ...args) => window.albuman.invoke(ch, ...args).then(r => {
+  // Main wraps results as { ok:true, result }; tolerate raw values too
+  // (older handlers / errors) so image loading never throws 'ipc failed'.
+  if (r && typeof r === 'object' && 'ok' in r) {
+    if (r.ok !== true) throw new Error(r.error || 'ipc failed');
+    return r.result;
+  }
+  return r;
+});
+// Image helpers: fs:readImageB64 returns { b64, mime } (or a legacy b64 string).
+const imgB64 = (v) => {
+  if (!v) return null;
+  if (typeof v === 'string') return v;
+  return v.b64 || null;
+};
+const imgUrl = (v, fallbackMime) => {
+  if (!v) return null;
+  if (typeof v === 'string') return `data:${fallbackMime || 'image/jpeg'};base64,${v}`;
+  if (v.b64) return `data:${v.mime || fallbackMime || 'image/jpeg'};base64,${v.b64}`;
+  return null;
+};
+
+const state = {
+  root: null, artists: [], curArtist: null, curAlbum: null,
+  tagTouched: new Set(), tagLoading: false, tagValues: {},
+  lyricsStop: false, settings: {},
+};
+
+const $ = (id) => document.getElementById(id);
+const status = (t) => { $('status-text').textContent = t; };
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// ---------- modal helper ----------
+function modal(html) {
+  const root = $('modal-root');
+  root.innerHTML = `<div class="modal-back"><div class="modal">${html}</div></div>`;
+  const back = root.firstElementChild;
+  back.addEventListener('mousedown', (e) => { if (e.target === back) closeModal(); });
+  return root.querySelector('.modal');
+}
+function closeModal() { $('modal-root').innerHTML = ''; }
+
+// ---------- startup ----------
+async function init() {
+  wireToolbar(); wireTabs(); wireAlbumArt(); wireArtistArt(); wireLyrics(); wireTags();
+  try { state.settings = await api('settings:get'); } catch { state.settings = {}; }
+  const last = state.settings.last_root || null;
+  if (last) await loadRoot(last, true);
+  else status('Open… to choose a library root.');
+}
+document.addEventListener('DOMContentLoaded', init);
+
+async function loadRoot(root, useCache = true) {
+  state.root = root;
+  status(`Loading ${root}…`);
+  let artists = null;
+  if (useCache) { try { artists = await api('library:loadCache', root); } catch {} }
+  if (!artists) {
+    const res = await api('library:scan', root);
+    artists = res;
+    try {
+      const sig = await api('library:signature', root);
+      await api('library:saveCache', root, artists, sig);
+    } catch {}
+  }
+  state.artists = artists || [];
+  state.curArtist = null; state.curAlbum = null;
+  $('root-label').textContent = root;
+  try {
+    const s = await api('settings:get');
+    s.last_root = root;
+    await api('settings:set', s);
+    state.settings = s;
+  } catch {}
+  renderTree();
+  refreshAllTabs();
+  status(`Loaded ${state.artists.length} artist(s) from ${root}.`);
+}
+
+function allAlbums() {
+  const out = [];
+  for (const a of state.artists) for (const b of (a.albums || [])) out.push({ artist: a, album: b });
+  return out;
+}
+
+// ---------- tree ----------
+function trackCounts(album) {
+  let missLrc = 0, missTags = 0, untag = 0;
+  for (const t of (album.tracks || [])) {
+    if (!t.lrc_path && !t.instrumental) missLrc++;
+    const info = t.tags;
+    if (!info || !info.backend) untag++;
+    else {
+      const req = ['title', 'artist', 'tracknumber', 'album', 'albumartist', 'date'];
+      if (req.some(k => !((info.values || {})[k] || [])[0] || !String(((info.values || {})[k] || [])[0]).trim())) missTags++;
+    }
+  }
+  return { missLrc, missTags, untag };
+}
+function renderTree() {
+  const q = ($('tree-filter').value || '').toLowerCase();
+  const tree = $('tree');
+  tree.innerHTML = '';
+  for (const a of state.artists) {
+    if (q && !a.name.toLowerCase().includes(q) && !(a.albums || []).some(b => b.name.toLowerCase().includes(q))) continue;
+    const ad = document.createElement('div');
+    ad.className = 't-artist' + (state.curArtist === a ? ' sel' : '');
+    const nAlb = (a.albums || []).length;
+    let nTracks = 0;
+    for (const b of (a.albums || [])) nTracks += (b.tracks || []).length;
+    ad.innerHTML = `${esc(a.name)} <span class="t-counts">${nAlb} album${nAlb === 1 ? '' : 's'} · ${nTracks} tracks</span>`;
+    ad.onclick = () => selectArtist(a);
+    tree.appendChild(ad);
+  }
+}
+function selectArtist(a) {
+  state.curArtist = a;
+  state.curAlbum = null;
+  renderTree();
+  refreshAllTabs();
+  switchTab('artistart');
+}
+function selectAlbum(a, b) {
+  state.curArtist = a;
+  state.curAlbum = b;
+  renderTree();
+  refreshAllTabs();
+  switchTab('albumart');
+}
+
+function refreshAllTabs() {
+  updateTabVisibility();
+  refreshHome();
+  refreshAlbumArt();
+  refreshArtistArt();
+  refreshLyricsTab();
+  refreshTagsTab();
+}
+
+// Contextual tabs: a feature tab exists only while its subject is selected.
+// Album Art / Lyrics / Tags need an album; Artist needs an artist.
+// When the active tab becomes irrelevant, fall back to the first visible tab.
+function visibleTabs() {
+  const hasAlbum = !!state.curAlbum;
+  const hasArtist = !!state.curArtist;
+  return [
+    { id: 'home', visible: true },
+    { id: 'albumart', visible: hasAlbum },
+    { id: 'artistart', visible: hasArtist },
+    { id: 'lyrics', visible: hasAlbum },
+    { id: 'tags', visible: hasAlbum },
+  ];
+}
+function updateTabVisibility() {
+  const tabs = visibleTabs();
+  for (const t of tabs) {
+    const btn = document.querySelector(`#tabs button[data-tab="${t.id}"]`);
+    if (btn) btn.hidden = !t.visible;
+  }
+  // While an album is focused the Artist tab is replaced by a back button
+  // returning to the artist page.
+  const back = $('tabbtn-back');
+  const artistBtn = document.querySelector('#tabs button[data-tab="artistart"]');
+  if (state.curAlbum) {
+    if (artistBtn) artistBtn.hidden = true;
+    if (back) {
+      back.hidden = false;
+      back.textContent = `← ${state.curArtist ? state.curArtist.name : 'Artist'}`;
+      back.title = `Back to ${state.curArtist ? state.curArtist.name : 'artist'}`;
+    }
+  } else if (back) back.hidden = true;
+  const active = document.querySelector('#tabs button.active');
+  if (active && active.hidden) {
+    const first = tabs.find(t => t.visible);
+    if (first) switchTab(first.id);
+  }
+  // Library-level actions need a root, not a selection.
+  for (const id of ['btn-flac', 'btn-repair', 'btn-bulk', 'btn-changes']) {
+    const el = $(id);
+    if (el) el.disabled = !state.root;
+  }
+  // Topbar context.
+  const title = $('context-title'), sub = $('context-sub');
+  if (state.curAlbum) {
+    title.textContent = state.curAlbum.name;
+    sub.textContent = `${state.curAlbum.artist} · ${(state.curAlbum.tracks || []).length} tracks`;
+  } else if (state.curArtist) {
+    title.textContent = state.curArtist.name;
+    sub.textContent = `${(state.curArtist.albums || []).length} albums`;
+  } else if (state.root) {
+    title.textContent = 'Home';
+    sub.textContent = state.root;
+  } else {
+    title.textContent = 'Home';
+    sub.textContent = 'Pick a library to get started';
+  }
+}
+function switchTab(id) {
+  document.querySelectorAll('#tabs button').forEach(x => x.classList.remove('active'));
+  document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+  const btn = document.querySelector(`#tabs button[data-tab="${id}"]`);
+  if (btn) btn.classList.add('active');
+  const pane = $(`tab-${id}`);
+  if (pane) pane.classList.add('active');
+  updateAlbumBanner();
+}
+// Shared album banner: visible on every album tab (Album Art, Lyrics, Tags),
+// full-size on Album Art, collapsed to a slim strip on the secondary tabs.
+function updateAlbumBanner() {
+  const banner = $('album-banner');
+  if (!banner) return;
+  const active = document.querySelector('#tabs button.active');
+  const tab = active ? active.dataset.tab : 'home';
+  const show = !!state.curAlbum && (tab === 'albumart' || tab === 'lyrics' || tab === 'tags');
+  banner.hidden = !show;
+  banner.classList.toggle('collapsed', show && tab !== 'albumart');
+}
+function refreshHome() {
+  const nArtists = state.artists.length;
+  let nAlbums = 0, nTracks = 0;
+  for (const a of state.artists) {
+    nAlbums += (a.albums || []).length;
+    for (const b of (a.albums || [])) nTracks += (b.tracks || []).length;
+  }
+  $('home-stats').innerHTML = state.root
+    ? `<span class="chip">${nArtists} artists</span><span class="chip">${nAlbums} albums</span><span class="chip">${nTracks} tracks</span>`
+    : '';
+  $('home-sub').textContent = state.root
+    ? 'Select an artist, then an album in the sidebar. Tabs appear as they become relevant.'
+    : 'Open a library rooted at <Artist>/<Album>/ to manage covers, lyrics and tags.';
+}
+
+function wireToolbar() {
+  $('tree-filter').addEventListener('input', renderTree);
+  $('btn-open').onclick = async () => {
+    const p = await api('dialog:openFolder').catch(() => null);
+    if (p) loadRoot(p, true);
+  };
+  $('btn-rescan').onclick = async () => { if (state.root) loadRoot(state.root, false); };
+  $('btn-settings').onclick = openSettings;
+  $('btn-flac').onclick = openFlacWindow;
+  $('btn-repair').onclick = openRepair;
+  $('btn-bulk').onclick = openBulk;
+  $('btn-changes').onclick = openChanges;
+}
+function wireTabs() {
+  document.querySelectorAll('#tabs button').forEach(b => {
+    if (b.id === 'tabbtn-back') { b.onclick = backToArtist; return; }
+    b.onclick = () => { if (!b.hidden) switchTab(b.dataset.tab); };
+  });
+}
+function backToArtist() {
+  if (!state.curArtist) return;
+  state.curAlbum = null;
+  renderTree(); refreshAllTabs(); switchTab('artistart');
+}
+
+// ---------- album art ----------
+function wireAlbumArt() {
+  $('btn-album-set').onclick = async () => {
+    if (!state.curAlbum) return;
+    const p = await api('dialog:openImage').catch(() => null);
+    if (!p) return;
+    const img = await api('fs:readImageB64', p).catch(() => null);
+    const b64 = imgB64(img);
+    if (!b64) { $('album-status').textContent = 'could not read image'; return; }
+    const dest = await api('art:writeFile', state.curAlbum.folder, b64, 'folder').catch(e => { $('album-status').textContent = String(e.message); return null; });
+    if (dest) { state.curAlbum.art_file = dest; refreshAlbumArt(); status(`Saved ${dest}`); }
+  };
+  $('btn-album-dl').onclick = async () => {
+    if (!state.curAlbum) return;
+    $('album-status').textContent = 'Searching…';
+    const choose = !!(state.settings.choose_mode);
+    try {
+      if (choose) {
+        const choices = await api('art:albumChoices', state.curAlbum.artist, state.curAlbum.name);
+        if (!choices.length) { $('album-status').textContent = 'no artwork found online'; return; }
+        pickArtChoice(choices, async (item) => {
+          const dest = await api('art:writeFile', state.curAlbum.folder, item.dataB64, 'folder');
+          state.curAlbum.art_file = dest; refreshAlbumArt(); closeModal();
+        });
+      } else {
+        const r = await api('art:fetchAlbum', state.curAlbum.folder, state.curAlbum.artist, state.curAlbum.name, true);
+        if (r.saved) { state.curAlbum.art_file = r.dest; refreshAlbumArt(); }
+        $('album-status').textContent = r.saved ? `ok (${r.source})` : r.reason;
+      }
+    } catch (e) { $('album-status').textContent = String(e.message); }
+  };
+  $('btn-album-extract').onclick = async () => {
+    if (!state.curAlbum || !(state.curAlbum.tracks || []).length) return;
+    for (const t of state.curAlbum.tracks) {
+      const r = await api('art:extract', t.path).catch(() => null);
+      if (r && r.data) {
+        const dest = await api('art:writeFile', state.curAlbum.folder, r.data, 'folder');
+        state.curAlbum.art_file = dest; refreshAlbumArt(); status('Extracted embedded art.'); return;
+      }
+    }
+    $('album-status').textContent = 'no embedded artwork in any track';
+  };
+  $('btn-album-embed').onclick = async () => {
+    if (!state.curAlbum) return;
+    const art = state.curAlbum.art_file;
+    if (!art) { $('album-status').textContent = 'no folder art to embed'; return; }
+    const img = await api('fs:readImageB64', art).catch(() => null);
+    const b64 = imgB64(img);
+    if (!b64) { $('album-status').textContent = 'could not read folder art'; return; }
+    let n = 0;
+    for (const t of (state.curAlbum.tracks || [])) {
+      if (await api('art:embed', t.path, b64).catch(() => false)) n++;
+    }
+    $('album-status').textContent = `embedded into ${n} file(s)`;
+  };
+  $('btn-album-remove').onclick = async () => {
+    if (!state.curAlbum || !state.curAlbum.art_file) return;
+    if (!confirm('Remove album art file?')) return;
+    const fsDel = state.curAlbum.art_file;
+    state.curAlbum.art_file = null;
+    $('album-status').textContent = `(delete ${fsDel} manually — kept safe by default)`;
+    refreshAlbumArt();
+  };
+}
+async function refreshAlbumArt() {
+  const b = state.curAlbum;
+  $('album-status').textContent = '';
+  if (b) {
+    $('banner-title').textContent = b.name;
+    $('banner-sub').textContent = `${b.artist} · ${(b.tracks || []).length} tracks`;
+    const c = trackCounts(b);
+    const chips = [`${(b.tracks || []).length} tracks`];
+    if (b.art_file) chips.push('cover on disk');
+    else chips.push('no cover');
+    if (c.missTags) chips.push(`${c.missTags} tags missing`);
+    if (c.missLrc) chips.push(`${c.missLrc} lyrics missing`);
+    $('banner-chips').innerHTML = chips.map(t => `<span class="chip">${esc(t)}</span>`).join('');
+    const img = $('banner-art');
+    if (b.art_file) {
+      try {
+        const data = await api('fs:readImageB64', b.art_file);
+        const url = imgUrl(data);
+        if (url) {
+          img.onerror = () => { $('album-status').textContent = `could not display ${b.art_file}`; };
+          img.onload = () => { img.onload = null; };
+          img.src = url;
+        } else {
+          img.removeAttribute('src');
+          $('album-status').textContent = `could not read ${b.art_file}`;
+        }
+      } catch (e) {
+        img.removeAttribute('src');
+        $('album-status').textContent = String((e && e.message) || e);
+      }
+    } else img.removeAttribute('src');
+  }
+  updateAlbumBanner();
+}
+function pickArtChoice(choices, onPick) {
+  const m = modal(`<h3>Choose art</h3><div class="choices"></div><div class="row"><button id="m-cancel">Cancel</button></div>`);
+  const box = m.querySelector('.choices');
+  choices.forEach((c, i) => {
+    const fig = document.createElement('figure');
+    const url = imgUrl(c.dataB64 ? { b64: c.dataB64, mime: c.mime } : c.data, c.mime);
+    fig.innerHTML = `<img src="${url}"><figcaption>${esc(c.source)}</figcaption>`;
+    fig.onclick = () => { box.querySelectorAll('figure').forEach(f => f.classList.remove('sel')); fig.classList.add('sel'); fig.dataset.i = i; box.dataset.sel = i; };
+    box.appendChild(fig);
+  });
+  const save = document.createElement('button');
+  save.textContent = 'Save Selected'; save.className = 'primary';
+  save.onclick = () => {
+    const i = box.dataset.sel != null ? Number(box.dataset.sel) : 0;
+    onPick(choices[i]);
+  };
+  m.appendChild(save);
+  m.querySelector('#m-cancel').onclick = closeModal;
+}
+
+// ---------- artist art ----------
+function wireArtistArt() {
+  const cur = () => state.curArtist || (state.curAlbum && { name: state.curAlbum.artist, folder: state.curAlbum.folder.replace(/[/\\][^/\\]+$/, '') });
+  $('btn-artist-set').onclick = async () => {
+    const a = state.curArtist; if (!a) return;
+    const p = await api('dialog:openImage').catch(() => null);
+    if (!p) return;
+    const img = await api('fs:readImageB64', p).catch(() => null);
+    const b64 = imgB64(img);
+    if (!b64) { $('artist-status').textContent = 'could not read image'; return; }
+    const dest = await api('art:writeFile', a.folder, b64, 'artist');
+    a.art_file = dest; refreshArtistArt();
+  };
+  $('btn-artist-dl').onclick = async () => {
+    const a = state.curArtist; if (!a) return;
+    $('artist-status').textContent = 'Searching…';
+    if (state.settings.choose_mode) {
+      const choices = await api('art:artistChoices', a.name);
+      if (!choices.length) { $('artist-status').textContent = 'no artist art found online'; return; }
+      pickArtChoice(choices, async (item) => {
+        const dest = await api('art:writeFile', a.folder, item.dataB64, 'artist');
+        a.art_file = dest; refreshArtistArt(); closeModal();
+      });
+    } else {
+      const r = await api('art:fetchArtist', a.folder, a.name, true);
+      if (r.saved) a.art_file = r.dest;
+      $('artist-status').textContent = r.saved ? `ok (${r.source})` : r.reason;
+      refreshArtistArt();
+    }
+  };
+  $('btn-artist-remove').onclick = () => {
+    const a = state.curArtist; if (!a) return;
+    if (!confirm('Remove artist art?')) return;
+    a.art_file = null; refreshArtistArt();
+  };
+  $('btn-artist-rename').onclick = openRenameArtist;
+}
+async function openRenameArtist() {
+  const a = state.curArtist; if (!a) return;
+  const m = modal(`<h3>Rename artist</h3>
+    <p class="muted">Renames the artist folder on disk. Tags inside the files are left untouched.</p>
+    <input id="m-name" style="width:100%" value="${esc(a.name)}">
+    <div class="row" style="margin-top:10px"><button id="m-ok" class="btn primary">Rename</button><button id="m-cancel" class="btn ghost">Cancel</button></div>
+    <div id="m-err" class="status"></div>`);
+  m.querySelector('#m-cancel').onclick = closeModal;
+  m.querySelector('#m-ok').onclick = async () => {
+    const next = m.querySelector('#m-name').value.trim();
+    if (!next) { m.querySelector('#m-err').textContent = 'name cannot be empty'; return; }
+    if (next === a.name) { closeModal(); return; }
+    try {
+      const newFolder = await api('library:renameArtist', a.folder, next);
+      closeModal();
+      if (state.root) await loadRoot(state.root, false);
+      const found = state.artists.find(x => x.folder === newFolder)
+        || state.artists.find(x => x.name.toLowerCase() === next.toLowerCase());
+      if (found) selectArtist(found);
+      status(`Renamed artist to ${next}`);
+    } catch (e) {
+      m.querySelector('#m-err').textContent = String((e && e.message) || e);
+    }
+  };
+}
+let albumGridToken = 0;
+// Overflow treatment for album-card text lanes: resting state clips with a
+// fade (lane-fade); hovering a card marquees only the lanes that actually
+// overflow. Distances/durations derive from measured overflow each hover,
+// so zoom, resize and font differences stay correct.
+function armMarquee(card) {
+  const lanes = [...card.querySelectorAll('.a-name, .a-meta')];
+  if (!lanes.length) return;
+  const start = () => {
+    for (const lane of lanes) {
+      if (lane.scrollWidth <= lane.clientWidth + 2) continue;
+      lane.classList.add('lane-fade');
+      const dist = lane.clientWidth - lane.scrollWidth; // negative px
+      lane.style.setProperty('--scroll-dist', `${dist}px`);
+      lane.style.setProperty('--marquee-dur', `${Math.min(10, Math.max(3, Math.abs(dist) / 40))}s`);
+      // restart the animation if re-hovered mid-flight
+      lane.classList.remove('lane-scroll');
+      void lane.offsetWidth;
+      lane.classList.add('lane-scroll');
+    }
+  };
+  const stop = () => lanes.forEach(l => l.classList.remove('lane-scroll'));
+  card.addEventListener('mouseenter', start);
+  card.addEventListener('mouseleave', stop);
+  // mark resting fades once layout is ready
+  requestAnimationFrame(() => {
+    if (!card.isConnected) return;
+    lanes.forEach(l => { if (l.scrollWidth > l.clientWidth + 2) l.classList.add('lane-fade'); });
+  });
+}
+async function renderAlbumGrid() {
+  const grid = $('album-grid');
+  const a = state.curArtist;
+  if (!a) { grid.innerHTML = ''; return; }
+  const albums = (a.albums || []);
+  if (!albums.length) { grid.innerHTML = '<div class="album-empty">No albums found for this artist.</div>'; return; }
+  const token = ++albumGridToken;
+  grid.innerHTML = '';
+  for (const b of albums) {
+    const c = trackCounts(b);
+    const card = document.createElement('button');
+    card.className = 'album-card' + (state.curAlbum === b ? ' sel' : '');
+    const meta = [`${(b.tracks || []).length} tracks`];
+    if (c.missLrc) meta.push(`${c.missLrc} lyrics missing`);
+    if (c.missTags) meta.push(`${c.missTags} tags missing`);
+    card.innerHTML = `<img alt=""><div class="a-name" title="${esc(b.name)}"><span>${esc(b.name)}</span></div><div class="a-meta" title="${esc(meta.join(' · '))}"><span>${esc(meta.join(' · '))}</span></div>`;
+    card.onclick = () => selectAlbum(a, b);
+    grid.appendChild(card);
+    armMarquee(card);
+    const img = card.querySelector('img');
+    if (b.art_file) {
+      api('fs:readImageB64', b.art_file).then(data => {
+        if (token !== albumGridToken) return;
+        const url = imgUrl(data);
+        if (url && img.isConnected) img.src = url;
+      }).catch(() => {});
+    }
+  }
+}
+async function refreshArtistArt() {
+  const a = state.curArtist;
+  $('artist-status').textContent = '';
+  $('artist-title').textContent = a ? a.name : 'No artist selected';
+  $('artist-info').textContent = a ? `${(a.albums || []).length} albums` : 'Select an artist in the sidebar to manage their photo.';
+  if (a) {
+    const chips = [`${(a.albums || []).length} albums`];
+    chips.push(a.art_file ? 'photo on disk' : 'no photo');
+    $('artist-chips').innerHTML = chips.map(t => `<span class="chip">${esc(t)}</span>`).join('');
+  } else $('artist-chips').innerHTML = '';
+  const img = $('artist-preview');
+  if (a && a.art_file) {
+    try {
+      const data = await api('fs:readImageB64', a.art_file);
+      const url = imgUrl(data);
+      if (url) {
+        img.onerror = () => { $('artist-status').textContent = `could not display ${a.art_file}`; };
+        img.onload = () => { img.onload = null; };
+        img.src = url;
+      } else {
+        img.removeAttribute('src');
+        $('artist-status').textContent = `could not read ${a.art_file}`;
+      }
+    } catch (e) {
+      img.removeAttribute('src');
+      $('artist-status').textContent = String((e && e.message) || e);
+    }
+  } else img.removeAttribute('src');
+  renderAlbumGrid();
+}
+
+// ---------- lyrics ----------
+function wireLyrics() {
+  $('btn-lyrics-fetch').onclick = fetchSingleLyric;
+  $('btn-lyrics-fetch-all').onclick = fetchAllMissing;
+  $('btn-lyrics-stop').onclick = () => { state.lyricsStop = true; };
+  $('btn-lyrics-save').onclick = saveLyricsEditor;
+  $('btn-lyrics-strip').onclick = async () => {
+    const plain = await api('lyrics:toPlain', $('lyrics-editor').value);
+    $('lyrics-editor').value = plain;
+  };
+  $('btn-lyrics-delete').onclick = async () => {
+    const t = currentLyricTrack(); if (!t || !t.lrc_path) return;
+    if (!confirm('Delete .lrc?')) return;
+    // deletion via main shell? use fetch to delete is not exposed; do it via save empty + manual note
+    $('lyrics-status').textContent = 'Delete the file from your file manager (kept safe).';
+  };
+  $('btn-lyrics-instr').onclick = async () => {
+    const t = currentLyricTrack(); if (!t) return;
+    await api('lyrics:markInstr', t.title, t.artist);
+    t.instrumental = true; refreshLyricsTab(); renderTree();
+  };
+  $('btn-lyrics-uninstr').onclick = async () => {
+    const t = currentLyricTrack(); if (!t) return;
+    await api('lyrics:unmarkInstr', t.title, t.artist);
+    t.instrumental = false; refreshLyricsTab(); renderTree();
+  };
+  $('btn-lyrics-open').onclick = async () => {
+    if (state.curAlbum) api('shell:open', state.curAlbum.folder);
+  };
+  $('lyrics-track').onchange = loadLyricsEditor;
+}
+function lyricTracks() { return (state.curAlbum && state.curAlbum.tracks) || []; }
+function currentLyricTrack() {
+  const sel = $('lyrics-track').value;
+  return lyricTracks().find(t => t.path === sel) || lyricTracks()[0] || null;
+}
+async function refreshLyricsTab() {
+  const tracks = lyricTracks();
+  const sel = $('lyrics-track');
+  sel.innerHTML = '';
+  const ul = $('lyrics-list'); ul.innerHTML = '';
+  for (const t of tracks) {
+    const o = document.createElement('option');
+    o.value = t.path; o.textContent = `${t.title} — ${t.lrc_path ? 'have' : (t.instrumental ? 'instrumental' : 'missing')}`;
+    sel.appendChild(o);
+    const li = document.createElement('li');
+    li.textContent = `${t.title}${t.pending_lyrics ? ' [review]' : ''}${t.instrumental ? ' (instrumental)' : ''}`;
+    if (t.pending_lyrics) li.className = 'review';
+    else if (t.instrumental) li.className = 'instr';
+    if (currentLyricTrack() === t) li.className += ' sel';
+    li.onclick = () => { sel.value = t.path; loadLyricsEditor(); };
+    ul.appendChild(li);
+  }
+  await loadLyricsEditor();
+}
+async function loadLyricsEditor() {
+  const t = currentLyricTrack();
+  if (!t) { $('lyrics-editor').value = ''; return; }
+  if (t.pending_lyrics) {
+    $('lyrics-editor').value = t.pending_lyrics;
+    $('lyrics-status').textContent = `[review] from ${t.pending_source || '?'} — press Save to write. ${t.pending_url || ''}`;
+  } else if (t.lrc_path) {
+    const text = await api('lyrics:readLrc', t.lrc_path).catch(() => '');
+    $('lyrics-editor').value = text || '';
+    $('lyrics-status').textContent = t.lrc_path;
+  } else {
+    $('lyrics-editor').value = '';
+    $('lyrics-status').textContent = t.instrumental ? 'instrumental — skipped by fetch' : 'no .lrc';
+  }
+}
+async function fetchSingleLyric() {
+  const t = currentLyricTrack(); if (!t) return;
+  $('lyrics-status').textContent = 'Fetching…';
+  const r = await api('lyrics:fetch', { title: t.title, artist: t.artist, album: t.album, duration: t.duration }, true);
+  if (r.status === 'ok') {
+    if (r.source === 'lrclib') {
+      const dest = t.path.replace(/\.[^.]*$/, '.lrc');
+      await api('lyrics:writeLrc', dest, r.text);
+      t.lrc_path = dest; t.pending_lyrics = null;
+      $('lyrics-status').textContent = `saved from LRCLib`;
+    } else {
+      t.pending_lyrics = r.text; t.pending_source = r.source; t.pending_url = r.url;
+      $('lyrics-status').textContent = `[review] from ${r.source}: ${r.url || ''} — press Save.`;
+    }
+  } else if (r.status === 'instrumental') {
+    t.instrumental = true;
+    $('lyrics-status').textContent = 'instrumental';
+  } else $('lyrics-status').textContent = 'not found';
+  refreshLyricsTab(); renderTree();
+}
+async function fetchAllMissing() {
+  const tracks = lyricTracks().filter(t => !t.lrc_path && !t.instrumental);
+  state.lyricsStop = false;
+  $('btn-lyrics-stop').disabled = false;
+  let done = 0;
+  for (const t of tracks) {
+    if (state.lyricsStop) break;
+    $('lyrics-progress').textContent = `Fetching ${done + 1}/${tracks.length}: ${t.title}`;
+    const r = await api('lyrics:fetch', { title: t.title, artist: t.artist, album: t.album, duration: t.duration }, false);
+    if (r.status === 'ok' && r.source === 'lrclib') {
+      const dest = t.path.replace(/\.[^.]*$/, '.lrc');
+      await api('lyrics:writeLrc', dest, r.text);
+      t.lrc_path = dest;
+    } else if (r.status === 'ok') {
+      t.pending_lyrics = r.text; t.pending_source = r.source; t.pending_url = r.url;
+    } else if (r.status === 'instrumental') t.instrumental = true;
+    done++;
+  }
+  $('btn-lyrics-stop').disabled = true;
+  $('lyrics-progress').textContent = `done ${done}/${tracks.length}`;
+  refreshLyricsTab(); renderTree();
+}
+async function saveLyricsEditor() {
+  const t = currentLyricTrack(); if (!t) return;
+  const text = $('lyrics-editor').value;
+  const dest = t.lrc_path || t.path.replace(/\.[^.]*$/, '.lrc');
+  await api('lyrics:writeLrc', dest, text);
+  t.lrc_path = dest; t.pending_lyrics = null; t.pending_source = null; t.pending_url = null;
+  $('lyrics-status').textContent = `saved ${dest}`;
+  refreshLyricsTab(); renderTree();
+}
+
+// ---------- tags ----------
+const FIELD_DEFS = [
+  ['title', 'track'], ['artist', 'track'], ['tracknumber', 'track'], ['discnumber', 'track'],
+  ['album', 'album'], ['albumartist', 'album'], ['date', 'album'], ['genre', 'album'],
+  ['label', 'album'], ['copyright', 'album'], ['artistsort', 'album'], ['albumsort', 'album'],
+  ['albumartistsort', 'album'], ['musicbrainz_albumid', 'album'], ['musicbrainz_artistid', 'album'],
+  ['musicbrainz_albumartistid', 'album'], ['composer', 'track'], ['bpm', 'track'],
+  ['comment', 'track'], ['isrc', 'track'], ['titlesort', 'track'], ['musicbrainz_trackid', 'track'],
+];
+function wireTags() {
+  $('btn-tags-save').onclick = saveTags;
+  $('btn-tags-reload').onclick = async () => {
+    if (!state.curAlbum) return;
+    for (const t of state.curAlbum.tracks) {
+      const fresh = await api('library:reloadTrack', t.path).catch(() => null);
+      if (fresh) Object.assign(t, fresh);
+    }
+    refreshTagsTab(); renderTree();
+  };
+  $('btn-tags-bulk').onclick = openBulkEdit;
+  $('btn-tags-clear').onclick = openClearField;
+  $('btn-tags-pictype').onclick = openPictureType;
+  $('btn-tags-lyrics').onclick = openLyricsInTags;
+  $('btn-tags-restore').onclick = openRestore;
+}
+function selectedTagTracks() {
+  const sels = [...$('tags-list').querySelectorAll('li.sel')].map(li => li.dataset.path);
+  const tracks = (state.curAlbum && state.curAlbum.tracks) || [];
+  if (!sels.length) return tracks.slice(0, 1);
+  return tracks.filter(t => sels.includes(t.path));
+}
+function consensusFor(key) {
+  const tracks = (state.curAlbum && state.curAlbum.tracks) || [];
+  const seen = [];
+  for (const t of tracks) {
+    const info = t.tags;
+    if (!info || !info.backend) continue;
+    const v = ((info.values || {})[key] || [])[0] || '';
+    if (!seen.includes(v)) seen.push(v);
+  }
+  return { value: seen.length === 1 ? seen[0] : '', differs: seen.length > 1 };
+}
+function refreshTagsTab() {
+  const album = state.curAlbum;
+  const ul = $('tags-list'); ul.innerHTML = '';
+  for (const t of ((album && album.tracks) || [])) {
+    const li = document.createElement('li');
+    const fmt = (t.tags && t.tags.backend) || 'no-tag';
+    li.textContent = `${t.title} [${fmt}]`;
+    li.dataset.path = t.path;
+    li.onclick = (e) => {
+      if (!e.ctrlKey && !e.metaKey) ul.querySelectorAll('li').forEach(x => x.classList.remove('sel'));
+      li.classList.toggle('sel');
+      pushRefToEntries();
+    };
+    ul.appendChild(li);
+  }
+  // build entries
+  for (const id of ['album-fields', 'track-fields']) $(id).innerHTML = '';
+  state.tagTouched = new Set(); state.tagValues = {};
+  if (!album) return;
+  const ref = (album.tracks || [])[0];
+  for (const [key, scope] of FIELD_DEFS) {
+    const box = $(scope === 'album' ? 'album-fields' : 'track-fields');
+    const lab = document.createElement('label'); lab.textContent = key;
+    const inp = document.createElement('input');
+    inp.dataset.key = key;
+    let initial = '';
+    let note = '';
+    if (scope === 'album') {
+      const c = consensusFor(key);
+      initial = c.value; note = c.differs ? 'differs' : '';
+    } else if (ref && ref.tags) {
+      initial = (((ref.tags.values || {})[key] || [])[0]) || '';
+    }
+    inp.value = initial;
+    const span = document.createElement('span'); span.className = 'note'; span.textContent = note;
+    inp.addEventListener('input', () => { state.tagTouched.add(key); inp.classList.add('touched'); state.tagValues[key] = inp.value; });
+    box.appendChild(lab); box.appendChild(inp); box.appendChild(span);
+  }
+  if (ul.firstChild) ul.firstChild.classList.add('sel');
+}
+function pushRefToEntries() {
+  const sels = selectedTagTracks();
+  const ref = sels[0];
+  if (!ref || !ref.tags) return;
+  state.tagLoading = true;
+  document.querySelectorAll('#track-fields input').forEach(inp => {
+    if (!state.tagTouched.has(inp.dataset.key)) {
+      inp.value = (((ref.tags.values || {})[inp.dataset.key] || [])[0]) || '';
+    }
+  });
+  state.tagLoading = false;
+}
+async function saveTags() {
+  const album = state.curAlbum; if (!album) return;
+  const touched = [...state.tagTouched];
+  if (!touched.length) { $('tags-status').textContent = 'nothing changed'; return; }
+  const albumKeys = FIELD_DEFS.filter(([k, s]) => s === 'album').map(([k]) => k);
+  const changes = {};
+  document.querySelectorAll('.fields input').forEach(inp => {
+    if (state.tagTouched.has(inp.dataset.key)) changes[inp.dataset.key] = inp.value;
+  });
+  // validate
+  for (const [k, v] of Object.entries(changes)) {
+    const err = await api('tags:validate', k, [v]).catch(() => null);
+    if (err) { $('tags-status').textContent = err; return; }
+  }
+  const sels = selectedTagTracks();
+  const jobs = [];
+  for (const t of (album.tracks || [])) {
+    const c = {};
+    for (const [k, v] of Object.entries(changes)) {
+      const isAlbum = albumKeys.includes(k);
+      if (isAlbum || sels.includes(t)) c[k] = v;
+    }
+    if (Object.keys(c).length) jobs.push({ t, c });
+  }
+  let allDiffs = [];
+  for (const { t, c } of jobs) {
+    const d = await api('tags:plan', [[{ path: t.path, title: t.title }, t.tags]], c);
+    allDiffs.push(...d);
+  }
+  if (!allDiffs.length) { $('tags-status').textContent = 'No differences.'; return; }
+  const { formatPreview } = { formatPreview: allDiffs.slice(0, 40).map(d => `${d.key}: ${d.label}: ${d.old || '(empty)'} -> ${d.new || '(removed)'}`).join('\n') };
+  if (!confirm(`Write ${allDiffs.length} change(s)?\n\n${formatPreview}`)) return;
+  const paths = [...new Set(allDiffs.map(d => d.path))];
+  await api('tags:backup', paths, state.root);
+  let n = 0;
+  for (const { t, c } of jobs) {
+    if (await api('tags:write', t.path, c).catch(() => false)) n++;
+    const fresh = await api('library:reloadTrack', t.path).catch(() => null);
+    if (fresh) Object.assign(t, fresh);
+  }
+  try {
+    const sig = await api('library:signature', state.root);
+    await api('library:saveCache', state.root, state.artists, sig);
+  } catch {}
+  state.tagTouched = new Set();
+  refreshTagsTab(); renderTree();
+  $('tags-status').textContent = `wrote ${n} file(s)`;
+}
+function openBulkEdit() {
+  const m = modal(`<h3>Bulk Edit</h3><p class="muted">One <code>field = value</code> per line. <code>-</code> clears. <code>;</code> splits genre.</p><textarea id="m-paste" rows="10"></textarea><div class="row"><button id="m-apply" class="primary">Apply</button><button id="m-cancel">Cancel</button></div><div id="m-err" class="status"></div>`);
+  m.querySelector('#m-cancel').onclick = closeModal;
+  m.querySelector('#m-apply').onclick = async () => {
+    const { changes, errors } = await api('tags:parsePaste', m.querySelector('#m-paste').value);
+    if (errors.length) { m.querySelector('#m-err').textContent = errors.join('\n'); return; }
+    closeModal();
+    for (const [k, v] of Object.entries(changes)) {
+      state.tagTouched.add(k); state.tagValues[k] = v;
+      const inp = document.querySelector(`.fields input[data-key="${k}"]`);
+      if (inp) { inp.value = Array.isArray(v) ? v.join(', ') : (v == null ? '' : v); inp.classList.add('touched'); }
+    }
+    $('tags-status').textContent = `pasted ${Object.keys(changes).length} field(s) — press Save Tags`;
+  };
+}
+function openClearField() {
+  const m = modal(`<h3>Clear Field</h3><select id="m-key">${FIELD_DEFS.map(([k]) => `<option>${k}</option>`).join('')}</select><div class="row"><button id="m-ok" class="primary">Clear</button><button id="m-cancel">Cancel</button></div>`);
+  m.querySelector('#m-cancel').onclick = closeModal;
+  m.querySelector('#m-ok').onclick = () => {
+    const k = m.querySelector('#m-key').value;
+    state.tagTouched.add(k);
+    const inp = document.querySelector(`.fields input[data-key="${k}"]`);
+    if (inp) { inp.value = ''; inp.classList.add('touched'); }
+    closeModal();
+  };
+}
+function openPictureType() {
+  const m = modal(`<h3>Artwork Type</h3><select id="m-t">${[...Array(22).keys()].map(i => `<option value="${i}">${i}</option>`).join('')}</select><div class="row"><button id="m-ok" class="primary">Apply to selection</button><button id="m-cancel">Cancel</button></div><div id="m-err" class="status"></div>`);
+  m.querySelector('#m-cancel').onclick = closeModal;
+  m.querySelector('#m-ok').onclick = async () => {
+    const t = Number(m.querySelector('#m-t').value);
+    for (const tr of selectedTagTracks()) {
+      const [ok, reason] = await api('tags:setPictureType', tr.path, t, 0);
+      if (!ok) m.querySelector('#m-err').textContent = reason;
+    }
+    closeModal(); refreshTagsTab();
+  };
+}
+function openLyricsInTags() {
+  const m = modal(`<h3>Lyrics in Tags</h3><div class="row"><button id="m-to">Copy .lrc → tags</button><button id="m-from">Copy tags → .lrc</button><button id="m-clear" class="danger">Clear embedded</button><button id="m-cancel">Close</button></div><div id="m-err" class="status"></div>`);
+  m.querySelector('#m-cancel').onclick = closeModal;
+  m.querySelector('#m-to').onclick = async () => {
+    for (const t of (selectedTagTracks())) {
+      if (!t.lrc_path) continue;
+      const text = await api('lyrics:readLrc', t.lrc_path).catch(() => '');
+      if (text) await api('tags:writeLyrics', t.path, text, null);
+    }
+    closeModal(); refreshTagsTab();
+  };
+  m.querySelector('#m-from').onclick = async () => { m.querySelector('#m-err').textContent = 'embedded-lyrics export uses the Tags read view (see track tags.lyrics)'; };
+  m.querySelector('#m-clear').onclick = async () => {
+    for (const t of (selectedTagTracks())) await api('tags:writeLyrics', t.path, '', null);
+    closeModal(); refreshTagsTab();
+  };
+}
+async function openRestore() {
+  const sessions = await api('tags:sessions');
+  const m = modal(`<h3>Restore Backup</h3><select id="m-s">${sessions.map(s => `<option>${esc(s)}</option>`).join('') || '<option value="">(none)</option>'}</select><div class="row"><button id="m-ok" class="primary">Restore album files</button><button id="m-cancel">Cancel</button></div><div id="m-err" class="status"></div>`);
+  m.querySelector('#m-cancel').onclick = closeModal;
+  m.querySelector('#m-ok').onclick = async () => {
+    const s = m.querySelector('#m-s').value;
+    if (!s) return;
+    const paths = (state.curAlbum.tracks || []).map(t => t.path);
+    const [n, errors] = await api('tags:restore', paths, state.root, null).catch(() => [0, ['failed']]);
+    m.querySelector('#m-err').textContent = `restored ${n}; ${errors.join('; ')}`;
+    refreshTagsTab();
+  };
+}
+
+// ---------- settings ----------
+async function openSettings() {
+  const s = await api('settings:get');
+  const m = modal(`<h3>Lyrics & Art Sources</h3>
+    <label>Lyrics order (comma-separated ids)</label><input id="s-lyr" style="width:100%" value="${esc((s.lyrics_sources || ['lrclib', 'genius']).join(','))}">
+    <label>Album art order</label><input id="s-alb" style="width:100%" value="${esc((s.album_art_sources || ['musicbrainz', 'itunes', 'lastfm', 'bandcamp']).join(','))}">
+    <label>Artist art order</label><input id="s-art" style="width:100%" value="${esc((s.artist_art_sources || ['wikipedia', 'bandcamp', 'itunes', 'deezer', 'lastfm']).join(','))}">
+    <label><input id="s-choose" type="checkbox" ${s.choose_mode ? 'checked' : ''}> Choose mode (pick per source)</label>
+    <div class="row"><button id="m-ok" class="primary">Save</button><button id="m-cancel">Cancel</button></div>`);
+  m.querySelector('#m-cancel').onclick = closeModal;
+  m.querySelector('#m-ok').onclick = async () => {
+    const split = (v) => v.split(',').map(x => x.trim()).filter(Boolean);
+    s.lyrics_sources = split(m.querySelector('#s-lyr').value);
+    s.album_art_sources = split(m.querySelector('#s-alb').value);
+    s.artist_art_sources = split(m.querySelector('#s-art').value);
+    s.choose_mode = m.querySelector('#s-choose').checked;
+    await api('settings:set', s);
+    state.settings = s;
+    closeModal(); status('Settings saved.');
+  };
+}
+
+// ---------- FLAC window ----------
+async function openFlacWindow() {
+  let saved = {};
+  try { saved = await api('settings:get'); } catch {}
+  let flacDir = (saved.flac_root && String(saved.flac_root)) || state.root || '';
+  const m = modal(`<h3>FLAC Check &amp; Remux</h3>
+    <div class="row wrap">
+      <span class="muted">Folder:</span><code id="f-dir">${esc(flacDir || '(none — choose a folder)')}</code>
+      <button id="f-choose">Choose…</button>
+    </div>
+    <div class="row wrap">
+      <label><input type="checkbox" id="f-verify"> Verify</label>
+      <label><input type="checkbox" id="f-deep"> Look for lossy source</label>
+      <label><input type="checkbox" id="f-replace"> Replace in place</label>
+      <button id="f-run" class="primary">Check</button>
+      <button id="f-remux">Remux needing it…</button>
+      <button id="f-close">Close</button>
+    </div>
+    <table id="f-table"><thead><tr><th>status</th><th>file</th><th>what</th></tr></thead><tbody></tbody></table>
+    <pre class="report" id="f-report">Pick Check to scan the chosen folder.</pre>`);
+  const tbody = m.querySelector('#f-table tbody');
+  let reports = [];
+  m.querySelector('#f-close').onclick = closeModal;
+  m.querySelector('#f-choose').onclick = async () => {
+    try {
+      const p = await api('dialog:openFolder');
+      if (!p) return;
+      flacDir = p;
+      m.querySelector('#f-dir').textContent = p;
+      const cur = await api('settings:get').catch(() => ({}));
+      cur.flac_root = p;
+      await api('settings:set', cur).catch(() => null);
+      try { state.settings = await api('settings:get'); } catch {}
+    } catch (e) {
+      m.querySelector('#f-report').textContent = `could not choose folder: ${String((e && e.message) || e)}`;
+    }
+  };
+  m.querySelector('#f-run').onclick = async () => {
+    tbody.innerHTML = '';
+    reports = [];
+    if (!flacDir) { m.querySelector('#f-report').textContent = 'choose a folder first'; return; }
+    m.querySelector('#f-report').textContent = 'Scanning…';
+    try {
+      const verify = m.querySelector('#f-verify').checked;
+      const deep = m.querySelector('#f-deep').checked;
+      const sum = await api('flaccheck:checkPaths', [flacDir], { verify, deep });
+    reports = sum.reports || [];
+    for (const r of reports) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${esc(r.status)}</td><td>${esc(r.path.split('/').slice(-1))}</td><td>${esc(r.container_label + ' / ' + r.codec_label)}</td>`;
+      tr.onclick = async () => {
+        const full = await api('flaccheck:probe', r.path, { verify, deep }).catch(() => r);
+        m.querySelector('#f-report').textContent = JSON.stringify(full, null, 1).slice(0, 4000);
+        if (full.spectral) {
+          const b64 = await api('flaccheck:spectrogram', r.path, (full.audio || {}).duration_seconds || 0, (full.spectral || {}).wall_hz || 0).catch(() => null);
+          if (b64) m.querySelector('#f-report').innerHTML += `\n<img src="data:image/png;base64,${b64}" style="max-width:100%">`;
+        }
+      };
+      tbody.appendChild(tr);
+    }
+    m.querySelector('#f-report').textContent = `scanned ${sum.scanned}: ${sum.bad} bad, ${sum.suspect} suspect, ${sum.need_remux} need remux, ${sum.lossy} lossy`;
+    } catch (e) {
+      m.querySelector('#f-report').textContent = `check failed: ${String((e && e.message) || e)}`;
+    }
+  };
+  m.querySelector('#f-remux').onclick = async () => {
+    const replace = m.querySelector('#f-replace').checked;
+    const needing = reports.filter(r => r.needs_remux);
+    if (!needing.length) { m.querySelector('#f-report').textContent = 'nothing needs remux'; return; }
+    if (!confirm(`Remux ${needing.length} file(s)?`)) return;
+    try {
+      for (const r of needing) {
+        const plan = await api('remux:plan', r.path, {});
+        if (!plan.ok) continue;
+        await api('remux:run', plan, { replace });
+      }
+      m.querySelector('#f-report').textContent = 'remux done — rescan to refresh';
+    } catch (e) {
+      m.querySelector('#f-report').textContent = `remux failed: ${String((e && e.message) || e)}`;
+    }
+  };
+}
+
+// ---------- repair ----------
+async function openRepair() {
+  const m = modal(`<h3>Repair Tags &amp; Covers</h3><p class="muted">Scans MP3s for duplicate TXXX frames and empty APIC MIME. A backup is made first.</p><div class="row"><button id="m-run" class="primary">Scan &amp; Repair</button><button id="m-cancel">Close</button></div><pre class="report" id="m-out"></pre>`);
+  m.querySelector('#m-cancel').onclick = closeModal;
+  m.querySelector('#m-run').onclick = async () => {
+    const out = m.querySelector('#m-out');
+    out.textContent = 'Working…';
+    try {
+      const files = [];
+      for (const { album } of allAlbums()) for (const t of (album.tracks || [])) if (t.path.toLowerCase().endsWith('.mp3')) files.push(t.path);
+      if (!files.length) { out.textContent = 'no MP3 files in the library'; return; }
+      await api('tags:backup', files, state.root);
+      const res = await api('repair:repairPaths', files);
+      out.textContent = JSON.stringify(res, null, 1);
+      if (state.root) loadRoot(state.root, false);
+    } catch (e) {
+      out.textContent = `repair failed: ${String((e && e.message) || e)}`;
+    }
+  };
+}
+
+// ---------- bulk ----------
+function openBulk() {
+  const m = modal(`<h3>Bulk Actions</h3><p class="muted">Applies to all albums (fetch lyrics LRCLib-only, download art, embed art).</p><div class="row"><button id="m-lyr">Fetch lyrics (all missing)</button><button id="m-art">Download album art</button><button id="m-emb">Embed album art</button><button id="m-cancel">Close</button></div><pre class="report" id="m-out"></pre>`);
+  m.querySelector('#m-cancel').onclick = closeModal;
+  const out = (t) => { m.querySelector('#m-out').textContent = t; };
+  m.querySelector('#m-lyr').onclick = async () => {
+    out('Fetching…');
+    try {
+      let n = 0;
+      for (const { album } of allAlbums()) {
+        for (const t of (album.tracks || []).filter(t => !t.lrc_path && !t.instrumental)) {
+          const r = await api('lyrics:fetch', { title: t.title, artist: t.artist, album: t.album, duration: t.duration }, false);
+          if (r.status === 'ok' && r.source === 'lrclib') {
+            await api('lyrics:writeLrc', t.path.replace(/\.[^.]*$/, '.lrc'), r.text);
+            t.lrc_path = t.path.replace(/\.[^.]*$/, '.lrc'); n++;
+          }
+        }
+      }
+      out(`fetched ${n}`); renderTree(); refreshAllTabs();
+    } catch (e) {
+      out(`fetch failed: ${String((e && e.message) || e)}`);
+    }
+  };
+  m.querySelector('#m-art').onclick = async () => {
+    out('Downloading…');
+    try {
+      let n = 0;
+      for (const { album } of allAlbums()) {
+        const r = await api('art:fetchAlbum', album.folder, album.artist, album.name, false).catch(() => null);
+        if (r && r.saved) { album.art_file = r.dest; n++; }
+      }
+      out(`downloaded ${n}`); refreshAllTabs();
+    } catch (e) {
+      out(`download failed: ${String((e && e.message) || e)}`);
+    }
+  };
+  m.querySelector('#m-emb').onclick = async () => {
+    out('Embedding…');
+    try {
+      let n = 0;
+      for (const { album } of allAlbums()) {
+        if (!album.art_file) continue;
+        const img = await api('fs:readImageB64', album.art_file).catch(() => null);
+        const b64 = imgB64(img);
+        if (!b64) continue;
+        for (const t of (album.tracks || [])) if (await api('art:embed', t.path, b64).catch(() => false)) n++;
+      }
+      out(`embedded ${n}`);
+    } catch (e) {
+      out(`embed failed: ${String((e && e.message) || e)}`);
+    }
+  };
+}
+
+// ---------- changes ----------
+async function openChanges() {
+  const m = modal(`<h3>Change Log</h3><div class="row"><button id="m-draft" class="primary">Draft changes</button><button id="m-cancel">Close</button></div><pre class="report" id="m-out"></pre><div class="row"><button id="m-append">Append to log</button></div>`);
+  let draft = null;
+  m.querySelector('#m-cancel').onclick = closeModal;
+  m.querySelector('#m-draft').onclick = async () => {
+    const home = state.root || '.';
+    draft = await api('changes:draft', `${home}/changes.txt`, home);
+    m.querySelector('#m-out').textContent = draft.text;
+  };
+  m.querySelector('#m-append').onclick = async () => {
+    if (!draft) return;
+    await api('changes:append', `${state.root}/changes.txt`, draft);
+    m.querySelector('#m-out').textContent += '\n(appended)';
+  };
+}
