@@ -9,6 +9,7 @@ module.exports = {
   mb: require('./mb'),
   repair: require('./repair'),
   flaccheck: require('./flaccheck'),
+  calibrate: require('./calibrate'),
   remux: require('./remux'),
   changes: require('./changes'),
 };

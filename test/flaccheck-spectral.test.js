@@ -13,6 +13,9 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+// XDG_CONFIG_HOME is redirected so a trained spectral profile on this
+// machine can never change the default-threshold verdicts asserted here.
+process.env.XDG_CONFIG_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'albuman-spectral-'));
 const fc = require('../src/backend/flaccheck');
 
 const haveFfmpeg = (() => {

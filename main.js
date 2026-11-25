@@ -217,6 +217,18 @@ handleWorker('flaccheck:probe');
 handleWorker('flaccheck:checkPaths');
 handleWorker('flaccheck:spectrogram');
 
+// Calibration corpus folders come from native dialogs (or the library
+// root); anything else is refused so the renderer can't point the worker
+// at arbitrary paths.
+handleWorker('calibrate:run', (dirs) => {
+  const d = (dirs && typeof dirs === 'object' && !Array.isArray(dirs)) ? dirs : {};
+  const ok = (p) => { if (p != null && !underRoot(p) && !isDialogPath(p)) throw new Error('path is outside the library'); return p; };
+  return [{ fakes: ok(d.fakes), reals: ok(d.reals), ref: ok(d.ref) }];
+});
+handleWorker('calibrate:profile');
+handleWorker('calibrate:save');
+handleWorker('calibrate:reset');
+
 handleWorker('remux:plan');
 handleWorker('remux:run');
 

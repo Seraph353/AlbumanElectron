@@ -1019,6 +1019,7 @@ async function openFlacWindow() {
       <label><input type="checkbox" id="f-replace"> Replace in place</label>
       <button id="f-run" class="primary">Check</button>
       <button id="f-remux">Remux needing it…</button>
+      <button id="f-train">Train detector…</button>
       <button id="f-close">Close</button>
     </div>
     <table id="f-table"><thead><tr><th>status</th><th>file</th><th>what</th></tr></thead><tbody></tbody></table>
@@ -1026,6 +1027,7 @@ async function openFlacWindow() {
   const tbody = m.querySelector('#f-table tbody');
   let reports = [];
   m.querySelector('#f-close').onclick = closeModal;
+  m.querySelector('#f-train').onclick = () => { closeModal(); openTrainWindow(); };
   m.querySelector('#f-choose').onclick = async () => {
     try {
       const p = await api('dialog:openFolder');
@@ -1084,6 +1086,120 @@ async function openFlacWindow() {
       m.querySelector('#f-report').textContent = `remux done: ${ok} ok, ${fail} failed — rescan to refresh` + (fails.length ? ' | ' + fails.slice(0,5).join('; ') : '');
     } catch (e) {
       m.querySelector('#f-report').textContent = `remux failed: ${String((e && e.message) || e)}`;
+    }
+  };
+}
+
+// ---------- detector training ----------
+// The user presents labeled folders (fakes / genuine / reference MP3s);
+// the backend learns the wall-depth and edge thresholds that separate
+// them. The shipped defaults stay the fallback until a profile is applied.
+async function openTrainWindow() {
+  const dirs = { fakes: null, reals: null, ref: null };
+  const m = modal(`<h3>Train Fake Detector</h3>
+    <p class="muted">Present your own labeled files. The detector learns the cliff-depth and frequency-edge thresholds that best separate them — nothing changes until you apply the result, and Reset always returns to the shipped defaults.</p>
+    <div id="t-status" class="muted"></div>
+    <div class="row wrap"><span class="muted">Fakes (FLAC/WAV):</span><code id="t-fakes-dir">(choose a folder)</code><button id="t-fakes-choose">Choose…</button></div>
+    <div class="row wrap"><span class="muted">Genuine (FLAC):</span><code id="t-reals-dir">(choose a folder)</code><button id="t-reals-choose">Choose…</button></div>
+    <div class="row wrap"><span class="muted">Reference MP3s (optional):</span><code id="t-ref-dir">(none)</code><button id="t-ref-choose">Choose…</button></div>
+    <div class="row">
+      <button id="t-run" class="primary">Calibrate</button>
+      <button id="t-apply" class="primary" disabled>Apply &amp; Save</button>
+      <button id="t-reset" class="danger">Reset to defaults</button>
+      <button id="t-close">Close</button>
+    </div>
+    <table id="t-table"><thead><tr><th></th><th>file</th><th>wall dB</th><th>rolloff</th><th>now</th><th>learned</th></tr></thead><tbody></tbody></table>
+    <pre class="report" id="t-report">Choose a fakes folder and a genuine folder, then Calibrate.</pre>`);
+  const report = m.querySelector('#t-report');
+  const tbody = m.querySelector('#t-table tbody');
+  m.querySelector('#t-close').onclick = closeModal;
+
+  const fmtProfile = (p) => {
+    const eff = `wall ${p.effective.wallDb} dB, edge ${(p.effective.edgeLimit / 1000).toFixed(1)} kHz`;
+    return p.active
+      ? `Active: trained profile (${eff}, trained ${String(p.active.trained_at || '').slice(0, 10)})`
+      : `Active: built-in defaults (${eff})`;
+  };
+  const refreshStatus = async () => {
+    try { m.querySelector('#t-status').textContent = fmtProfile(await api('calibrate:profile')); } catch {}
+  };
+  refreshStatus();
+
+  const pick = async (key) => {
+    try {
+      const p = await api('dialog:openFolder');
+      if (!p) return;
+      dirs[key] = p;
+      m.querySelector(`#t-${key}-dir`).textContent = p;
+    } catch (e) { report.textContent = `could not choose folder: ${String((e && e.message) || e)}`; }
+  };
+  m.querySelector('#t-fakes-choose').onclick = () => pick('fakes');
+  m.querySelector('#t-reals-choose').onclick = () => pick('reals');
+  m.querySelector('#t-ref-choose').onclick = () => pick('ref');
+
+  let suggestion = null;
+  m.querySelector('#t-run').onclick = async () => {
+    tbody.innerHTML = '';
+    suggestion = null;
+    m.querySelector('#t-apply').disabled = true;
+    if (!dirs.fakes || !dirs.reals) { report.textContent = 'choose a fakes folder and a genuine folder first'; return; }
+    report.textContent = 'Measuring files… this decodes each one once and can take a while.';
+    try {
+      const res = await api('calibrate:run', { fakes: dirs.fakes, reals: dirs.reals, ref: dirs.ref });
+      for (const f of res.files) {
+        const tr = document.createElement('tr');
+        const wall = f.wall_db != null ? f.wall_db.toFixed(1) : (f.measurable ? 'none' : '—');
+        const ro = f.rolloff_hz != null ? (f.rolloff_hz === 0 ? 'none' : `${(f.rolloff_hz / 1000).toFixed(1)}k`) : '—';
+        const v = (b) => b == null ? '—' : (b ? 'FAKE' : 'pass');
+        tr.innerHTML = `<td>${esc(f.cat)}</td><td>${esc(f.rel)}</td><td>${esc(wall)}</td><td>${esc(ro)}</td>` +
+          `<td>${esc(v(f.old))}</td><td>${esc(v(f.fresh))}</td>`;
+        tbody.appendChild(tr);
+      }
+      const s = res.stats;
+      const lines = [
+        `corpus: ${s.fakes} fake(s), ${s.reals} genuine, ${s.refs} reference MP3(s)` + (res.unmeasurable.length ? `, ${res.unmeasurable.length} not measurable` : ''),
+        `shipped defaults: ${s.fakesFired}/${s.fakes} fakes flagged, ${s.realsClean}/${s.reals} genuine clean`,
+      ];
+      if (res.suggestion && res.feasible) {
+        suggestion = res.suggestion;
+        lines.push(`learned: wall ${res.suggestion.wallDb} dB, edge ${(res.suggestion.edgeLimit / 1000).toFixed(1)} kHz — all fakes flagged, all genuine clean`,
+          `margins: genuine safety ${s.minRealSlack != null ? s.minRealSlack.toFixed(1) : '∞'} dB, fake confidence ${s.minFakeSlack != null ? s.minFakeSlack.toFixed(1) : '∞'} dB`,
+          `leave-one-out: fakes still flagged ${s.looFakes || 'n/a'}, genuine still clean ${s.looRealsClean || 'n/a'}`,
+          `reference MP3s flagged (sensitivity): ${s.refsFired}/${s.refs}`);
+        m.querySelector('#t-apply').disabled = false;
+      } else {
+        lines.push(`no thresholds separate this corpus cleanly — ${res.reason || 'calibration not feasible'}`,
+          'Add more or better-separated files, or keep the shipped defaults.');
+      }
+      report.textContent = lines.join('\n');
+    } catch (e) {
+      report.textContent = `calibration failed: ${String((e && e.message) || e)}`;
+    }
+  };
+
+  m.querySelector('#t-apply').onclick = async () => {
+    if (!suggestion) return;
+    try {
+      await api('calibrate:save', suggestion);
+      m.querySelector('#t-apply').disabled = true;
+      await refreshStatus();
+      report.textContent = `Profile saved — learned thresholds (wall ${suggestion.wallDb} dB, edge ${(suggestion.edgeLimit / 1000).toFixed(1)} kHz) are now active.`;
+      status('Spectral profile trained and saved.');
+    } catch (e) {
+      report.textContent = `could not save profile: ${String((e && e.message) || e)}`;
+    }
+  };
+
+  m.querySelector('#t-reset').onclick = async () => {
+    if (!confirm('Discard the trained profile and return to the shipped defaults?')) return;
+    try {
+      await api('calibrate:reset');
+      suggestion = null;
+      m.querySelector('#t-apply').disabled = true;
+      await refreshStatus();
+      report.textContent = 'Trained profile discarded — the shipped defaults are active again.';
+    } catch (e) {
+      report.textContent = `could not reset profile: ${String((e && e.message) || e)}`;
     }
   };
 }

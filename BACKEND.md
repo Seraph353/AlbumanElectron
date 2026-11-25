@@ -1530,6 +1530,40 @@ triplets; `mark_hz` inside the axis draws a full-width green (`00 FF 00`) row
 (8-bit RGB, filter byte 0 per row: `IHDR+IDAT+IEND` with CRCs). Returns
 bytes-or-null; the caller creates the display image on the UI thread.
 
+### 9.5 Learned spectral profile (self-training calibration)
+
+The shipped `SPEC` constants are the fallback and the system always runs
+as-is with them. A user who has their own labeled material can train a
+profile that overlays exactly two decision thresholds — `wallDb` and
+`edgeLimit` — leaving every other constant built-in.
+
+`calibrate.js` (IPC `calibrate:*`, GUI "Train detector…" in the FLAC
+window): the user presents three folders — fakes (FLAC/WAV), genuine
+FLACs, and optional reference MP3s (a sensitivity check, never scored).
+Every file is decoded once (`spectralFacts`, 16 windows); the measured
+facts (`rolloff_hz`, `wall_hz`, `wall_db`) are independent of the decision
+thresholds, so the full parameter sweep is free afterwards. The search
+grid-spans `wallDb` −24…−6 dB (0.5 steps) × `edgeLimit` 18000–21600 Hz
+(200 Hz steps) and picks, in order: feasible candidates (every fake
+fires, no genuine does) first; then the widest genuine safety margin
+(`min(wall_db − wallDb, (wall_hz − edgeLimit)/100)`, i.e. 1 dB per 100 Hz);
+then the widest fake confidence margin; then the smallest drift from the
+shipped defaults. If nothing separates the corpus, the result is
+reported infeasible with the best split found and nothing is applied.
+Leave-one-out validation re-runs the search without each file and
+reports whether the held-out file is still judged correctly, so a tiny
+corpus cannot silently overfit one lucky file.
+
+`spectral-profile.js` persists the learned values to
+`<config>/albuman/spectral-profile.json` (atomic tmp+rename, version 1,
+`trained_at` stamp). `flaccheck` applies the profile at module load and
+re-applies it after every save/reset (`applySpectralProfile`); values
+outside guarded bounds (`wallDb` −40…−3, `edgeLimit` 15000–23000) are
+ignored, and a missing or corrupt file means the shipped defaults —
+`activeSpectralProfile()` reports `{active, builtin, effective}` so the
+GUI can always show which is in force. `calibrate:reset` deletes the
+profile and restores the defaults.
+
 ---
 
 ## 10. Remux (lossless container fix; stream copy only, never re-encode)

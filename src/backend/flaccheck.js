@@ -464,6 +464,27 @@ function fileMd5(filePath) {
 
 // ---- spectral heuristic ----
 const SPEC = { rate: 44100, fft: 4096, bandLo: 8000, bandHi: 21900, threshDb: -60, dropDb: 20, cutoffLimit: 20900, edgeSpan: 600, edgeLimit: 20700, wallDb: -15.5, reach: 700, span: 400, smooth: 200 };
+
+// ---- learned spectral profile ----
+// The shipped SPEC is the fallback and always works standalone. If the
+// user has trained a profile (calibration UI / calibrate.js), its two
+// decision thresholds overlay the defaults; anything else stays built-in.
+const BUILTIN_SPECTRAL = { wallDb: SPEC.wallDb, edgeLimit: SPEC.edgeLimit };
+const spectralProfile = require('./spectral-profile');
+function applySpectralProfile() {
+  const p = spectralProfile.loadProfile();
+  SPEC.wallDb = (p && p.wallDb !== undefined) ? p.wallDb : BUILTIN_SPECTRAL.wallDb;
+  SPEC.edgeLimit = (p && p.edgeLimit !== undefined) ? p.edgeLimit : BUILTIN_SPECTRAL.edgeLimit;
+  return p;
+}
+applySpectralProfile();
+function activeSpectralProfile() {
+  return {
+    active: spectralProfile.loadProfile(),
+    builtin: { ...BUILTIN_SPECTRAL },
+    effective: { wallDb: SPEC.wallDb, edgeLimit: SPEC.edgeLimit },
+  };
+}
 function hann(n) { const w = new Float64Array(n); for (let i = 0; i < n; i++) w[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / n); return w; }
 function fftMagnitudeSpectrum(samples) {
   const n = samples.length;
@@ -1042,4 +1063,5 @@ module.exports = {
   spectralFacts, renderSpectrogram, iterAudioFiles,
   haveFfmpeg, haveFfprobe, haveFlac,
   hann, fftMagnitudeSpectrum, decodeWindow, annotateAlbumContext,
+  applySpectralProfile, activeSpectralProfile,
 };

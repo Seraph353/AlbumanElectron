@@ -75,6 +75,11 @@ const handlers = {
   'flaccheck:spectrogram': (p, dur, markHz) => backend.flaccheck.renderSpectrogram(p, dur, 720, 360, markHz || 0)
     .then(b => b ? b.toString('base64') : null),
 
+  'calibrate:run': (dirs) => backend.calibrate.calibrate(dirs),
+  'calibrate:profile': () => backend.flaccheck.activeSpectralProfile(),
+  'calibrate:save': (suggestion, stats) => backend.calibrate.saveLearned(suggestion, stats),
+  'calibrate:reset': () => backend.calibrate.resetLearned(),
+
   'remux:plan': (p, opts) => backend.remux.planRemux(p, opts),
   'remux:run': (plan, opts) => backend.remux.runRemux(plan, opts),
 
