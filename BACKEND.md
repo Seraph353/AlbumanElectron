@@ -1387,7 +1387,11 @@ recursively (sorted) and every regular file kept whose lowercased suffix is in
 need_remux, unverifiable, reports[]}`: per file `probe`; `ok/suspect/bad`
 count `status == info/warning/error`; `lossy` counts `is_lossy`;
 `need_remux` counts the flag; `not_lossless_claimed` counts `.flac` files
-whose lossless is not true; `unverifiable` counts `verify.ok` null. `progress
+whose lossless is not true; `unverifiable` counts `verify.ok` null. When
+`deep` is set, files are probed in per-directory batches (the file list is
+sorted, so each directory's files are contiguous) and each batch is passed
+through `annotate_album_context` (§9.4) before its reports are emitted;
+emission order and the callback contract are unchanged. `progress
 (n,total)` is best-effort (errors swallowed); `on_report(summary, report, n,
 total)` is called with the running summary and any exception it raises escapes
 (this is how a UI cancels a long scan while keeping collected rows).
@@ -1467,10 +1471,12 @@ passages measure their noise floor instead of the music):
 5. `_shape_from_db`: rolloff = highest bin ≥ −60 dB (0 if none — the band is
    gone, which is a finding, not a missing measurement); edge = position of
    the steepest 600 Hz drop in the band; wall = mean level in
-   `[edge−700,edge−300]` minus mean in `[edge+300,edge+700]` (null if either
+   `[edge+300,edge+700]` (floor) minus mean in `[edge−700,edge−300]`
+   (plateau) — negative for a cliff, compared against −15.5 (null if either
    side is empty). Invalidate notches (return `(cutoff,0,null)`) if any bin ≥
    −60 dB sits in `[edge+1100, ceiling]` — a codec wall has nothing above it.
-   `matching` = survivors whose own rolloff ≤ 20900 (0 counts as band-limited).
+   `matching` = survivors (windows that passed the quiet gate) whose own
+   rolloff ≤ 20900 (0 counts as band-limited).
 
 `_judge_spectral(report)`: null facts → note
 `spectral shape not measurable (quiet, too short, or no ffmpeg)`. Rate ≥ 88200
@@ -1490,6 +1496,24 @@ rolloff present but ≤ 20900 → note `energy present up to <kHz> kHz, but it
 slopes down instead of dropping off a cliff: a dark or filtered master rather
 than a codec cutoff`; else note `energy present up to <kHz> kHz (consistent
 with an unband-limited source)` (kHz with one decimal).
+
+`annotate_album_context(reports)` — album-context corroboration, run by
+`check_paths` on each directory batch during deep scans. It **never creates
+or raises a finding on its own**; it only rewords an existing `band_limited`
+warning and appends notes, from facts the scan already computed (no extra
+decode). Rules, per report with at least one other measurable album-mate:
+a firing track with ≥ 1 firing mate gains `; <f> of <n> tracks in this
+folder show the same shape`; a firing track whose every mate's rolloff is
+> 20900 gains `; the only cliff in this folder -- the other tracks' bands
+extend past <kHz> kHz, so a master-side filter can produce this same shape
+(heuristic, not proof)`; a non-firing track whose rolloff ≤ 20900 while ≥ 1
+mate fired gains note `band ends at <kHz> kHz without a verdict while <k>
+album-mate(s) were flagged -- worth a manual look`; an unmeasurable track
+with ≥ 1 firing mate gains note `spectral shape not measurable while <k>
+album-mate(s) were flagged -- worth a manual look`. This resolves the two
+per-file failure classes the research docs accepted: the lone master-side
+filter that mimics a codec cut (PORTER 06) and the borderline track among
+firing album-mates (NOVOB 06).
 
 `render_spectrogram(path, duration, width=720, height=360, mark_hz=0,
 span=45)` → PNG bytes or null: reject width/height < 16; short durations fall

@@ -1,9 +1,11 @@
 # Case study — telling a real FLAC from a lossy one by the shape of its spectrum
 
 > Historical research record from the original Python implementation. The
-> heuristic itself is unchanged and lives on in this port
-> (`src/backend/flaccheck.js`); corpus and harness paths below refer to the
-> Python-era repository, not this tree.
+> heuristic lives on in this port (`src/backend/flaccheck.js`) — but the port
+> shipped it broken until 2026-11 (an inverted wall sign meant the verdict
+> could never fire); see the errata note below and SPECTRAL_RESEARCH.md §11.
+> Corpus and harness paths below refer to the Python-era repository, not
+> this tree.
 
 A narrative write-up of the work recorded in `SPECTRAL_RESEARCH.md`: the problem, the
 failed first solution, the pivot, and what the numbers teach. Written for whoever picks
@@ -15,6 +17,22 @@ against the code as it stands today.
 **Status: rule shipped, validated, and locked.** Detection **36/38** known-bad files,
 false-fire **1/48** known-good files, **0/11** on an ambiguous "unsure" album, full-band
 44.1 kHz masters never fire, and the heuristic's own unit suite is 42/42 green.
+
+> **Port errata (2026-11):** the numbers above describe the Python engine. The
+> Electron port shipped the rule broken — an inverted wall subtraction made
+> `wall_db` positive, so the edge+wall verdict could never fire (0/9 on the
+> MP3→FLAC fakes in `context/`). Found and fixed in a 2026-11 review, along with
+> a `matching_windows` overcount and a notch-gate bound drift; re-validated on
+> the in-tree corpus at **9/9 fake FLAC, 8/9 fake WAV (one −15.2 dB borderline),
+> 0/9 genuine false-fires**, with all 9 real MP3s firing as a sensitivity
+> reference. Two candidate replacement methodologies (inter-channel HF
+> coherence, re-encode stability) were prototyped and rejected on evidence —
+> see SPECTRAL_RESEARCH.md §11.1. An **album-context corroboration layer** was
+> added as a fallback (§11.2): it rewords lone-cliff warnings and notes
+> borderline tracks among firing mates, resolving the PORTER 06 / NOVOB 06
+> failure classes accepted in §4–5 without ever creating a finding on its own.
+> The guard that would have caught the port bug is
+> `test/flaccheck-spectral.test.js`.
 
 ---
 

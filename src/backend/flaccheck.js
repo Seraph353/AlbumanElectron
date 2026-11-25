@@ -465,26 +465,6 @@ function fileMd5(filePath) {
 // ---- spectral heuristic ----
 const SPEC = { rate: 44100, fft: 4096, bandLo: 8000, bandHi: 21900, threshDb: -60, dropDb: 20, cutoffLimit: 20900, edgeSpan: 600, edgeLimit: 20700, wallDb: -15.5, reach: 700, span: 400, smooth: 200 };
 function hann(n) { const w = new Float64Array(n); for (let i = 0; i < n; i++) w[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / n); return w; }
-function fftMag(real) {
-  const n = real.length;
-  const re = Float64Array.from(real), im = new Float64Array(n);
-  for (let len = 2; len <= n; len *= 2) {
-    const ang = -2 * Math.PI / len;
-    const wr0 = Math.cos(ang), wi0 = Math.sin(ang);
-    for (let i = 0; i < n; i += len) {
-      let wr = 1, wi = 0;
-      for (let j = 0; j < len / 2; j++) {
-        const a = re[i + j], b = im[i + j];
-        const c = re[i + j + len / 2], d = im[i + j + len / 2];
-        re[i + j] = a + c * wr - d * wi; im[i + j] = b + c * wi + d * wr;
-        re[i + j + len / 2] = a - (c * wr - d * wi); im[i + j + len / 2] = b - (c * wi + d * wr);
-        const t = wr; wr = wr * wr0 - wi * wi0; wi = t * wi0 + wi * wr0;
-      }
-    }
-  }
-  // bit-reversal already? use iterative order — apply bit-reverse first
-  return { re, im };
-}
 function fftMagnitudeSpectrum(samples) {
   const n = samples.length;
   // bit-reversed copy
@@ -560,8 +540,12 @@ async function spectralFacts(filePath, durationSec = 0, windows = 4) {
     }
     if (perWindowDb.length < 2) return null;
     const loud = Math.max(...refs);
-    const keep = perWindowDb.filter((_, i) => refs[i] >= loud * Math.pow(10, -SPEC.dropDb / 20));
+    const keepIdx = [];
+    for (let i = 0; i < perWindowDb.length; i++) if (refs[i] >= loud * Math.pow(10, -SPEC.dropDb / 20)) keepIdx.push(i);
+    const keep = keepIdx.map(i => perWindowDb[i]);
     if (keep.length < 2) return null;
+    // matching_windows counts only windows that survived the loudness gate
+    const keptRolloffs = keepIdx.map(i => rolloffs[i]);
     const nbins = keep[0].length;
     const median = new Float64Array(nbins);
     for (let k = 0; k < nbins; k++) {
@@ -595,14 +579,16 @@ async function spectralFacts(filePath, durationSec = 0, windows = 4) {
     };
     const below = bandOf(edgeHz - SPEC.reach, edgeHz - SPEC.reach + SPEC.span);
     const above = bandOf(edgeHz + SPEC.reach - SPEC.span, edgeHz + SPEC.reach);
-    const wallDb = (below != null && above != null) ? (below - above) : null;
+    // wall_db is negative for a cliff (floor sits below the plateau); the
+    // verdict compares it against SPEC.wallDb (-15.5), per BACKEND.md 9.4.
+    const wallDb = (below != null && above != null) ? (above - below) : null;
     // notch invalidation: anything >= -60dB in [edge+1100, ceiling]
     let notch = false;
-    for (let k = Math.floor((edgeHz + 1100) / binHz); k < nbins && k * binHz <= 22050; k++) {
+    for (let k = Math.floor((edgeHz + 1100) / binHz); k < nbins && k * binHz <= SPEC.bandHi; k++) {
       if (sm[k] >= SPEC.threshDb) { notch = true; break; }
     }
     const wallHz = notch ? null : edgeHz;
-    const matching = rolloffs.filter(r => r <= SPEC.cutoffLimit).length;
+    const matching = keptRolloffs.filter(r => r <= SPEC.cutoffLimit).length;
     const likely = (rolloff === 0) || (wallHz != null && wallHz <= SPEC.edgeLimit && wallDb != null && wallDb <= SPEC.wallDb);
     return { rolloff_hz: rolloff, reference: loud, wall_db: notch ? null : wallDb, wall_hz: wallHz, windows: keep.length, matching_windows: matching, likely_lossy: likely };
   } catch (e) { log('Albuman.FlacCheck', 'warn', `spectral failed: ${e.message}`); return null; }
@@ -851,26 +837,76 @@ function iterAudioFiles(root, extensions = null) {
   }
   return out.sort((a, b) => a.toLowerCase() < b.toLowerCase() ? -1 : 1);
 }
+// Album-context corroboration (fallback layer for --deep). Never creates or
+// raises a finding on its own: it only rewords an existing band_limited
+// warning and adds notes, from facts the deep scan already computed. This is
+// what resolves the documented failure classes a per-file rule cannot see:
+// a lone cliff whose album-mates run full-band (PORTER 06: master-side filter)
+// and a borderline non-firing track among firing mates (NOVOB 06).
+function annotateAlbumContext(reps) {
+  const withSpectral = reps.filter(r => r.spectral);
+  if (!withSpectral.length) return;
+  const firedCount = withSpectral.filter(r => r.spectral.likely_lossy).length;
+  for (const rep of reps) {
+    const others = withSpectral.filter(r => r !== rep);
+    if (!others.length) continue;
+    const firingOthers = others.filter(r => r.spectral.likely_lossy);
+    const finding = rep.findings.find(f => f.code === 'band_limited');
+    if (finding) {
+      if (firingOthers.length >= 1) {
+        finding.message += `; ${firedCount} of ${withSpectral.length} tracks in this folder show the same shape`;
+      } else {
+        const mateRolloffs = others.map(r => r.spectral.rolloff_hz || 0);
+        if (mateRolloffs.every(v => v > SPEC.cutoffLimit)) {
+          const lowest = Math.min(...mateRolloffs);
+          finding.message += `; the only cliff in this folder -- the other tracks' bands extend past ${(lowest / 1000).toFixed(1)} kHz, so a master-side filter can produce this same shape (heuristic, not proof)`;
+        }
+      }
+    } else if (rep.spectral) {
+      // borderline class: band ends low without a verdict while mates fired
+      const s = rep.spectral;
+      if (!s.likely_lossy && firingOthers.length >= 1 && s.rolloff_hz && s.rolloff_hz <= SPEC.cutoffLimit) {
+        rep.notes.push(`band ends at ${(s.rolloff_hz / 1000).toFixed(1)} kHz without a verdict while ${firingOthers.length} album-mate(s) were flagged -- worth a manual look`);
+      }
+    } else if (firingOthers.length >= 1) {
+      rep.notes.push(`spectral shape not measurable while ${firingOthers.length} album-mate(s) were flagged -- worth a manual look`);
+    }
+  }
+}
 async function checkPaths(paths, opts = {}) {
   const { extensions = null, verify = false, deep = false, progress = null, onReport = null } = opts || {};
   const files = [];
   for (const p of (paths || [])) files.push(...iterAudioFiles(p, extensions));
   const summary = { scanned: 0, ok: 0, suspect: 0, bad: 0, lossy: 0, not_lossless_claimed: 0, need_remux: 0, unverifiable: 0, reports: [] };
   let n = 0;
+  // iterAudioFiles returns a sorted list, so each directory's files are
+  // contiguous; probe per-directory batches so album context can annotate
+  // before reports are emitted (order of emission is unchanged).
+  const batches = [];
+  let cur = null, curDir = null;
   for (const f of files) {
-    const rep = await probe(f, { verify, deep });
-    n++;
-    summary.scanned++;
-    if (rep.status === 'info') summary.ok++;
-    else if (rep.status === 'warning') summary.suspect++;
-    else summary.bad++;
-    if (rep.is_lossy) summary.lossy++;
-    if (rep.extension === '.flac' && rep.lossless !== true) summary.not_lossless_claimed++;
-    if (rep.needs_remux) summary.need_remux++;
-    if (rep.verify.ok == null) summary.unverifiable++;
-    summary.reports.push(rep);
-    try { if (progress) progress(n, files.length); } catch {}
-    if (onReport) onReport(summary, rep, n, files.length);
+    const d = path.dirname(f);
+    if (d !== curDir) { cur = []; batches.push(cur); curDir = d; }
+    cur.push(f);
+  }
+  for (const batch of batches) {
+    const reps = [];
+    for (const f of batch) reps.push(await probe(f, { verify, deep }));
+    if (deep) annotateAlbumContext(reps);
+    for (const rep of reps) {
+      n++;
+      summary.scanned++;
+      if (rep.status === 'info') summary.ok++;
+      else if (rep.status === 'warning') summary.suspect++;
+      else summary.bad++;
+      if (rep.is_lossy) summary.lossy++;
+      if (rep.extension === '.flac' && rep.lossless !== true) summary.not_lossless_claimed++;
+      if (rep.needs_remux) summary.need_remux++;
+      if (rep.verify.ok == null) summary.unverifiable++;
+      summary.reports.push(rep);
+      try { if (progress) progress(n, files.length); } catch {}
+      if (onReport) onReport(summary, rep, n, files.length);
+    }
   }
   return summary;
 }
@@ -1005,4 +1041,5 @@ module.exports = {
   verifyWithFlac, decodedMd5, verifyFlacStream, fileMd5,
   spectralFacts, renderSpectrogram, iterAudioFiles,
   haveFfmpeg, haveFfprobe, haveFlac,
+  hann, fftMagnitudeSpectrum, decodeWindow, annotateAlbumContext,
 };

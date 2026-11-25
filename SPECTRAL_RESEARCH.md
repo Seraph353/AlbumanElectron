@@ -1,8 +1,10 @@
 # Spectral band-limiting heuristic — research log and decision record
 
 > Historical research record from the original Python implementation. The
-> rule is unchanged and lives on in this port
-> (`src/backend/flaccheck.js`); corpus and harness paths below refer to the
+> rule lives on in this port (`src/backend/flaccheck.js`) — but the port
+> shipped it broken until 2026-11; see §11 for the errata, the re-validation
+> on the in-tree `context/` corpus, and the alternative methodologies that
+> were tested and rejected. Corpus and harness paths below refer to the
 > Python-era repository, not this tree.
 
 Everything this investigation tried, the numbers each attempt produced, and why the
@@ -314,3 +316,89 @@ Published codec cutoff tables (SoniqTools, "how to tell if flac is real"):
    `verify_engine.py` at §8.
 
 Known-good current numbers to protect: 36/38 · 1/48 · 0/11 · full-band never · 40/40 unit.
+
+---
+
+## 11. Port errata (2026-11) — the Electron port shipped the rule broken
+
+The header claim that "the rule is unchanged and lives on in this port" was **false
+until 2026-11**. The JS port (`src/backend/flaccheck.js`) had inverted the wall
+subtraction: `wall_db` came out **positive** for a cliff while the verdict compared it
+against −15.5, so the edge+wall path could never fire — only the `rolloff == 0` path
+survived. The in-tree ground-truth corpus (`context/`: 9 MP3→FLAC fakes + their WAV
+transcodes, 9 genuine FLACs, 9 real MP3s of the same album) proved it: **0/9 fakes
+fired**. BACKEND.md §9.4 carried the same ambiguity ("plateau minus floor" next to
+"wall_db ≤ −15.5"), which is likely where the port inherited the bug.
+
+Fixes, all re-validated on the `context/` corpus:
+
+| fix | detail |
+|---|---|
+| wall sign | `wall_db` is now floor − plateau (negative for a cliff), matching §4.7 and BACKEND.md §9.4 |
+| `matching_windows` | counted windows the quiet gate had dropped — could exceed `windows` ("11 of 6 agree"); now survivors only, as BACKEND.md always specified |
+| notch gate bound | scanned to 22050 Hz instead of the documented 21900 ceiling; aligned to `_CEILING_HZ` |
+| dead code | removed the unused, broken `fftMag` left over from the port |
+
+Post-fix numbers on the `context/` corpus (16 windows, `node dev/spectral-validation/verify.js`):
+
+| group | result |
+|---|---|
+| FAKE flac | **9/9 fire** — edges 19.75–20.06 kHz, walls −18.5…−38.4 dB |
+| FAKE wav | 8/9 — `05 - Basin.wav` misses at wall −15.2 vs −15.5: its edge lands ~80 Hz lower than its FLAC twin's and the floor band catches the peak-hold shelf right after the cliff. Same class of accepted borderline miss as NOVOB `06` (§5); not worth loosening the threshold for. |
+| REAL flac | **0/9** false fires |
+| REAL mp3 (sensitivity ref) | 9/9 fire — including `01 - Shoots` and `03 - Bones`, which §6 had counted as blind-spot material at 4-window depth; at 16 windows they read −32.0/−27.8 dB walls |
+
+New blind spot found while testing synthetics: a lossy transcode of **unmaskable
+broadband noise** (white noise @ 128 kbps MP3) keeps a quantization-noise shelf around
+−35 dB above its cut; the airtight gate reads the shelf as "content returns" and the
+file passes. Pink-noise transcodes (closer to music) fire normally at 128 and 320 kbps.
+Do **not** weaken the airtight gate for this — it is what kills the classic false
+positives (§4.6).
+
+### 11.1 Alternative methodologies — tested and rejected as replacements
+
+Two candidate replacements for the edge+wall rule were prototyped against the
+`context/` corpus in 2026-11; both were rejected on evidence, which is itself the
+argument for keeping the edge+wall rule as the active system:
+
+- **Inter-channel HF coherence** (joint/intensity stereo collapses stereo structure
+  at HF; level-independent, so attractive for dark masters). Measured L/R spectral
+  coherence in 8–14k / 14–19k / 19–21.9k: fake ≈ genuine ≈ source MP3 per track
+  (e.g. 0.780 / 0.791 / 0.780). 320 kbps joint-stereo LAME codes the side channel
+  properly — there is no intensity-stereo collapse to find. It would only fire on
+  low-bitrate sources, the easy case the wall test already catches.
+- **Re-encode stability** (double-compression detection: a file that already went
+  through MP3 changes less when re-encoded through the same codec). Below-cutoff
+  distances after a 320k re-encode: fakes 0.33–0.83 dB vs reals 0.34–1.25 dB —
+  overlapping distributions; the idempotence effect is too weak. The only separating
+  metric (19–21.9k after re-encode: fakes 1.2–5.4 vs reals 12.4–26.6) is just the
+  cutoff test in disguise, at three extra encodes per file.
+
+### 11.2 Album-context corroboration — added as a fallback layer
+
+The two failure classes §5 accepted are album-solvable, and a deep scan already
+computes the needed facts, so `annotate_album_context` (BACKEND.md §9.4) was added as
+an annotation-only layer — it never creates or raises a finding:
+
+- a firing track with firing mates gains "N of M tracks in this folder show the same
+  shape" (corroboration);
+- a **lone cliff** whose every mate runs full-band gains "the only cliff in this
+  folder — the other tracks' bands extend past X kHz, so a master-side filter can
+  produce this same shape" — the PORTER 06 class, now explained instead of bare;
+- a **borderline non-firing track** among firing mates gains a note ("worth a manual
+  look") — the NOVOB 06 class, now surfaced instead of silent;
+- an unmeasurable track among firing mates gains the same note — the SEW 01 class.
+
+Harness for this port: `dev/spectral-validation/verify.js` (end-to-end corpus score)
+and `dump.js` (smoothed-median spectrum around a boundary file). Unit guard:
+`test/flaccheck-spectral.test.js` — FFT invariants (exact-bin sine reads A/4,
+leakage < 1e-9, DC = windowed mean), album-context rules, synthetic field tests
+(full-band and gradual-slope must pass; 128/320 kbps MP3 transcodes must fire), and
+corpus smoke tests including a `check_paths` corroboration pass. The sign regression
+is asserted directly (`wall_db < 0` on a known fake).
+
+Flagged, unverifiable without the Python-era corpus: §5's "1/48 known-good flagged"
+does not match §2's 58 must-pass files (9 + 12 + 10 + 13 + 14); CASE_STUDY's "42/42
+unit suite" contradicts §10's "40 green". And the methodology's main weakness stands:
+every threshold was fitted on the same 116 files it was scored on — no holdout — which
+is why "do not re-tune casually" remains the right instruction.
