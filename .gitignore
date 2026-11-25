@@ -4,3 +4,6 @@ node_modules/
 
 # packaging output
 dist/
+
+# local ground-truth audio corpus (1.4G, copyrighted — never commit)
+context/
