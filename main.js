@@ -176,6 +176,7 @@ handleWorker('tags:writeLyrics');
 handleWorker('tags:setPictureType');
 
 handleWorker('lyrics:fetch');
+handleWorker('lyrics:lrcPath', (p) => [requireUnderRoot(p)]);
 handleWorker('lyrics:readLrc', (p) => [requireUnderRoot(p)]);
 handleWorker('lyrics:writeLrc', (p, text) => [requireUnderRoot(p), text]);
 handleWorker('lyrics:isSynced');
@@ -200,8 +201,13 @@ handleWorker('sources:ids');
 handleWorker('sources:resolve');
 handleWorker('sources:label');
 
+handleWorker('mb:albumMeta');
+
 handle('settings:get', () => util.loadSettings());
-handle('settings:set', (obj) => { util.saveSettings(obj); return true; });
+// Merge-and-save: concurrent writers (last_root vs flac_root) each send
+// only their own keys, so interleaved writes can no longer drop the
+// other's update (B11).
+handle('settings:merge', (obj) => util.mergeSettings(obj));
 
 handleWorker('repair:scanFile');
 handleWorker('repair:repairFile');

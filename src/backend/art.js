@@ -514,6 +514,7 @@ function hasFfmpeg() {
 }
 
 module.exports = {
+  httpGet,
   validateImageBytes, imageSize, writeArtFile, templateUrl,
   albumArtChoices, artistArtChoices, fetchAlbumArt, fetchArtistArt,
   extractEmbeddedArt, embedArt,

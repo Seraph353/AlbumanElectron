@@ -68,12 +68,7 @@ async function loadRoot(root, useCache = true) {
   state.artists = artists || [];
   state.curArtist = null; state.curAlbum = null;
   $('root-label').textContent = root;
-  try {
-    const s = await api('settings:get');
-    s.last_root = root;
-    await api('settings:set', s);
-    state.settings = s;
-  } catch {}
+  try { state.settings = await api('settings:merge', { last_root: root }); } catch {}
   renderTree();
   refreshAllTabs();
   status(`Loaded ${state.artists.length} artist(s) from ${root}.`);
@@ -606,7 +601,7 @@ async function fetchSingleLyric() {
   const r = await api('lyrics:fetch', { title: t.title, artist: t.artist, album: t.album, duration: t.duration }, true);
   if (r.status === 'ok') {
     if (r.source === 'lrclib') {
-      const dest = t.path.replace(/\.[^.]*$/, '.lrc');
+      const dest = await api('lyrics:lrcPath', t.path);
       await api('lyrics:writeLrc', dest, r.text);
       t.lrc_path = dest; t.pending_lyrics = null;
       $('lyrics-status').textContent = `saved from LRCLib`;
@@ -631,7 +626,7 @@ async function fetchAllMissing() {
     $('lyrics-progress').textContent = `Fetching ${done + 1}/${tracks.length}: ${t.title}`;
     const r = await api('lyrics:fetch', { title: t.title, artist: t.artist, album: t.album, duration: t.duration }, false);
     if (r.status === 'ok' && r.source === 'lrclib') {
-      const dest = t.path.replace(/\.[^.]*$/, '.lrc');
+      const dest = await api('lyrics:lrcPath', t.path);
       await api('lyrics:writeLrc', dest, r.text);
       t.lrc_path = dest;
     } else if (r.status === 'ok') {
@@ -646,7 +641,7 @@ async function fetchAllMissing() {
 async function saveLyricsEditor() {
   const t = currentLyricTrack(); if (!t) return;
   const text = $('lyrics-editor').value;
-  const dest = t.lrc_path || t.path.replace(/\.[^.]*$/, '.lrc');
+  const dest = t.lrc_path || await api('lyrics:lrcPath', t.path);
   await api('lyrics:writeLrc', dest, text);
   t.lrc_path = dest; t.pending_lyrics = null; t.pending_source = null; t.pending_url = null;
   $('lyrics-status').textContent = `saved ${dest}`;
@@ -673,6 +668,7 @@ function wireTags() {
     refreshTagsTab(); renderTree();
   };
   $('btn-tags-bulk').onclick = openBulkEdit;
+  $('btn-tags-mb').onclick = openMusicBrainz;
   $('btn-tags-clear').onclick = openClearField;
   $('btn-tags-pictype').onclick = openPictureType;
   $('btn-tags-lyrics').onclick = openLyricsInTags;
@@ -756,11 +752,6 @@ async function saveTags() {
   document.querySelectorAll('.fields input').forEach(inp => {
     if (state.tagTouched.has(inp.dataset.key)) changes[inp.dataset.key] = inp.value;
   });
-  // validate
-  for (const [k, v] of Object.entries(changes)) {
-    const err = await api('tags:validate', k, [v]).catch(() => null);
-    if (err) { $('tags-status').textContent = err; return; }
-  }
   const sels = selectedTagTracks();
   const jobs = [];
   for (const t of (album.tracks || [])) {
@@ -771,14 +762,28 @@ async function saveTags() {
     }
     if (Object.keys(c).length) jobs.push({ t, c });
   }
+  const r = await commitTagJobs(jobs);
+  if (r != null) $('tags-status').textContent = r;
+}
+// Shared validate → plan → confirm → backup → write tail used by Save Tags
+// and the MusicBrainz fill. jobs = [{t, c}] with c a {key: value} change set.
+// Returns a status string, or null when the user cancelled.
+async function commitTagJobs(jobs) {
+  if (!jobs.length) return 'No differences.';
+  for (const { c } of jobs) {
+    for (const [k, v] of Object.entries(c)) {
+      const err = await api('tags:validate', k, [v]).catch(() => null);
+      if (err) return err;
+    }
+  }
   let allDiffs = [];
   for (const { t, c } of jobs) {
     const d = await api('tags:plan', [[{ path: t.path, title: t.title }, t.tags]], c);
     allDiffs.push(...d);
   }
-  if (!allDiffs.length) { $('tags-status').textContent = 'No differences.'; return; }
-  const { formatPreview } = { formatPreview: allDiffs.slice(0, 40).map(d => `${d.key}: ${d.label}: ${d.old || '(empty)'} -> ${d.new || '(removed)'}`).join('\n') };
-  if (!confirm(`Write ${allDiffs.length} change(s)?\n\n${formatPreview}`)) return;
+  if (!allDiffs.length) return 'No differences.';
+  const formatPreview = allDiffs.slice(0, 40).map(d => `${d.key}: ${d.label}: ${d.old || '(empty)'} -> ${d.new || '(removed)'}`).join('\n');
+  if (!confirm(`Write ${allDiffs.length} change(s)?\n\n${formatPreview}`)) return null;
   const paths = [...new Set(allDiffs.map(d => d.path))];
   await api('tags:backup', paths, state.root);
   let n = 0;
@@ -793,7 +798,118 @@ async function saveTags() {
   } catch {}
   state.tagTouched = new Set();
   refreshTagsTab(); renderTree();
-  $('tags-status').textContent = `wrote ${n} file(s)`;
+  return `wrote ${n} file(s)`;
+}
+
+// ---------- MusicBrainz album metadata (§5.1) ----------
+function mbLocalNum(t) {
+  const tn = parseInt(String((((t.tags || {}).values || {}).tracknumber || [])[0] || '').trim(), 10);
+  if (Number.isFinite(tn)) return tn;
+  return t.index_num != null ? t.index_num : null;
+}
+function mbLocalDisc(t) {
+  const dn = parseInt(String((((t.tags || {}).values || {}).discnumber || [])[0] || '').trim(), 10);
+  return Number.isFinite(dn) ? dn : 1;
+}
+async function openMusicBrainz() {
+  const album = state.curAlbum; if (!album) return;
+  const artist = consensusFor('albumartist').value || album.artist;
+  const albumName = consensusFor('album').value || album.name;
+  const m = modal(`<h3>MusicBrainz</h3><pre class="report" id="mb-out">Searching MusicBrainz for “${esc(artist)} — ${esc(albumName)}”…</pre>`);
+  const out = m.querySelector('#mb-out');
+  let meta;
+  try { meta = await api('mb:albumMeta', artist, albumName); }
+  catch (e) { out.textContent = `fetch failed: ${String((e && e.message) || e)}`; return; }
+  if (!meta || !meta.ok) { out.textContent = `no metadata: ${(meta && meta.error) || 'not found'}`; return; }
+  const rel = meta.release;
+  const mbTracks = [];
+  for (const med of rel.media) for (const tr of med.tracks) mbTracks.push({ ...tr, disc: med.disc });
+  const multiDisc = rel.media.length > 1;
+  const locals = (album.tracks || []).slice();
+  // Pair local tracks with MB tracks: in order when the counts match,
+  // otherwise by disc/track number where the local tags carry one.
+  const pairs = new Array(locals.length).fill(null);
+  if (mbTracks.length === locals.length && locals.length) {
+    locals.forEach((_, i) => { pairs[i] = mbTracks[i]; });
+  } else {
+    const byKey = new Map(mbTracks.map(tr => [`${tr.disc}:${tr.position}`, tr]));
+    const byPos = new Map(mbTracks.map(tr => [tr.position, tr]));
+    locals.forEach((t, i) => {
+      const num = mbLocalNum(t);
+      if (num == null) return;
+      pairs[i] = byKey.get(`${mbLocalDisc(t)}:${num}`) || byPos.get(num) || null;
+    });
+  }
+  const albumFields = [
+    ['album', rel.title],
+    ['albumartist', rel.albumartist],
+    ['date', rel.date],
+    ['label', rel.label],
+    ['musicbrainz_albumid', rel.id],
+    ['musicbrainz_albumartistid', rel.artistIds[0] || ''],
+    ['musicbrainz_artistid', rel.artistIds[0] || ''],
+  ].filter(([, v]) => v);
+  const idNote = rel.artistIds.length > 1 ? ` (primary of ${rel.artistIds.length} artists)` : '';
+  m.innerHTML = `
+    <h3>MusicBrainz — ${esc(rel.title)}</h3>
+    <p class="muted">${esc(rel.albumartist)} · ${esc(rel.date || rel.firstReleaseDate || 'unknown date')}${rel.label ? ' · ' + esc(rel.label) : ''}${rel.country ? ' · ' + esc(rel.country) : ''} · score ${meta.score} · ${rel.trackCount} track(s)${multiDisc ? ` · ${rel.media.length} disc(s)` : ''}</p>
+    <h4>Album fields</h4>
+    <div id="mb-album"></div>
+    <h4>Tracks</h4>
+    <table id="mb-tracks"><thead><tr><th></th><th>local</th><th>MusicBrainz</th></tr></thead><tbody></tbody></table>
+    <div class="row"><button id="mb-apply" class="primary">Review &amp; Write…</button><button id="mb-cancel">Close</button></div>
+    <div id="mb-err" class="status"></div>`;
+  const abox = m.querySelector('#mb-album');
+  for (const [k, v] of albumFields) {
+    const lab = document.createElement('label');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox'; cb.checked = true; cb.dataset.k = k; cb.dataset.v = v;
+    lab.appendChild(cb);
+    const cur = consensusFor(k).value;
+    const isId = k === 'musicbrainz_artistid' || k === 'musicbrainz_albumartistid';
+    lab.appendChild(document.createTextNode(` ${k}: ${cur ? esc(cur) : '(empty)'} → ${esc(v)}${isId ? idNote : ''}`));
+    abox.appendChild(lab);
+  }
+  const tbody = m.querySelector('#mb-tracks tbody');
+  locals.forEach((t, i) => {
+    const tr = pairs[i];
+    const row = document.createElement('tr');
+    const td0 = document.createElement('td');
+    if (tr) {
+      const cb = document.createElement('input');
+      cb.type = 'checkbox'; cb.checked = true; cb.dataset.i = String(i);
+      td0.appendChild(cb);
+    } else td0.textContent = '—';
+    const td1 = document.createElement('td');
+    td1.textContent = `${t.index_num != null ? t.index_num + ' — ' : ''}${t.title}`;
+    const td2 = document.createElement('td');
+    td2.textContent = tr ? `${multiDisc ? tr.disc + '.' : ''}${tr.position} — ${tr.title}` : '(no match)';
+    row.appendChild(td0); row.appendChild(td1); row.appendChild(td2);
+    tbody.appendChild(row);
+  });
+  m.querySelector('#mb-cancel').onclick = closeModal;
+  m.querySelector('#mb-apply').onclick = async () => {
+    const err = m.querySelector('#mb-err');
+    const albumC = {};
+    m.querySelectorAll('#mb-album input:checked').forEach(inp => { albumC[inp.dataset.k] = inp.dataset.v; });
+    const jobs = [];
+    m.querySelectorAll('#mb-tracks input:checked').forEach(inp => {
+      const i = parseInt(inp.dataset.i, 10);
+      const t = locals[i];
+      const tr = pairs[i];
+      if (!t || !tr) return;
+      const c = { ...albumC };
+      c.title = tr.title;
+      if (tr.position != null) c.tracknumber = String(tr.position);
+      if (tr.recordingId) c.musicbrainz_trackid = tr.recordingId;
+      if (multiDisc) c.discnumber = String(tr.disc);
+      jobs.push({ t, c });
+    });
+    if (!jobs.length) { err.textContent = 'nothing selected'; return; }
+    closeModal();
+    const r = await commitTagJobs(jobs);
+    if (r != null) $('tags-status').textContent = r;
+  };
 }
 function openBulkEdit() {
   const m = modal(`<h3>Bulk Edit</h3><p class="muted">One <code>field = value</code> per line. <code>-</code> clears. <code>;</code> splits genre.</p><textarea id="m-paste" rows="10"></textarea><div class="row"><button id="m-apply" class="primary">Apply</button><button id="m-cancel">Cancel</button></div><div id="m-err" class="status"></div>`);
@@ -876,12 +992,13 @@ async function openSettings() {
   m.querySelector('#m-cancel').onclick = closeModal;
   m.querySelector('#m-ok').onclick = async () => {
     const split = (v) => v.split(',').map(x => x.trim()).filter(Boolean);
-    s.lyrics_sources = split(m.querySelector('#s-lyr').value);
-    s.album_art_sources = split(m.querySelector('#s-alb').value);
-    s.artist_art_sources = split(m.querySelector('#s-art').value);
-    s.choose_mode = m.querySelector('#s-choose').checked;
-    await api('settings:set', s);
-    state.settings = s;
+    const patch = {
+      lyrics_sources: split(m.querySelector('#s-lyr').value),
+      album_art_sources: split(m.querySelector('#s-alb').value),
+      artist_art_sources: split(m.querySelector('#s-art').value),
+      choose_mode: m.querySelector('#s-choose').checked,
+    };
+    try { state.settings = await api('settings:merge', patch); } catch {}
     closeModal(); status('Settings saved.');
   };
 }
@@ -915,10 +1032,8 @@ async function openFlacWindow() {
       if (!p) return;
       flacDir = p;
       m.querySelector('#f-dir').textContent = p;
-      const cur = await api('settings:get').catch(() => ({}));
-      cur.flac_root = p;
-      await api('settings:set', cur).catch(() => null);
-      try { state.settings = await api('settings:get'); } catch {}
+      const merged = await api('settings:merge', { flac_root: p }).catch(() => null);
+      if (merged) state.settings = merged;
     } catch (e) {
       m.querySelector('#f-report').textContent = `could not choose folder: ${String((e && e.message) || e)}`;
     }
@@ -1007,8 +1122,9 @@ function openBulk() {
         for (const t of (album.tracks || []).filter(t => !t.lrc_path && !t.instrumental)) {
           const r = await api('lyrics:fetch', { title: t.title, artist: t.artist, album: t.album, duration: t.duration }, false);
           if (r.status === 'ok' && r.source === 'lrclib') {
-            await api('lyrics:writeLrc', t.path.replace(/\.[^.]*$/, '.lrc'), r.text);
-            t.lrc_path = t.path.replace(/\.[^.]*$/, '.lrc'); n++;
+            const dest = await api('lyrics:lrcPath', t.path);
+            await api('lyrics:writeLrc', dest, r.text);
+            t.lrc_path = dest; n++;
           }
         }
       }

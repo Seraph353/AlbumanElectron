@@ -10,12 +10,17 @@ behavioural spec it implements is [BACKEND.md](BACKEND.md).
 
 ## Features
 
-- **Library scan** of `<root>/<Artist>/<Album>/` with a JSON cache and
-  incremental rescans (only changed albums are re-read).
+- **Library scan** of `<root>/<Artist>/<Album>/` with a per-root JSON
+  cache and incremental rescans (only changed albums are re-read; each
+  root's cache survives restarts and root switches).
 - **Tags**: 22-field vocabulary (title, artist, track/disc, album, dates,
   MusicBrainz ids, sort keys, …) across MP3 (ID3v2.3/2.4), FLAC/OGG/Opus
   (Vorbis), M4A/MP4 and WMA. Diff preview + confirmation before every write,
   automatic file-copy backups, paste-block bulk edit.
+- **MusicBrainz album fill**: search the release database and offer the
+  matched release's album fields, track titles/numbers and MB ids as a
+  reviewable tag-fill plan that commits through the same diff/confirm/
+  backup flow.
 - **Album & artist art**: fetch from MusicBrainz/Cover Art Archive, iTunes,
   Last.fm, Bandcamp, Wikipedia/Wikimedia, Deezer; extract from or embed into
   audio files; per-source "choose mode".
@@ -90,7 +95,7 @@ stream-copies (never re-encodes) and verifies the result before publishing.
 | File | Purpose |
 |---|---|
 | `settings.json` | last library root, source order, choose mode (written atomically) |
-| `library_cache.json` | scan cache (version 4: global + per-album signatures) |
+| `library_cache-<hash>.json` | one scan cache per library root (version 4: global + per-album signatures) — each root reloads instantly between starts; a legacy single `library_cache.json` is migrated on first save |
 | `instrumentals.json` | instrumental database (`artist|title` keys) |
 | `backups/` | pre-write file-copy backup sessions (5 kept) |
 | `albuman.log` | rotating log (1 MB × 3) |

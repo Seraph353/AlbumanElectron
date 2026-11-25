@@ -38,6 +38,7 @@ const handlers = {
   'tags:setPictureType': (p, t, i) => backend.tags.setPictureType(p, t, i),
 
   'lyrics:fetch': (meta, allowScraping) => backend.lyrics.fetchLyricsText(meta, allowScraping),
+  'lyrics:lrcPath': (p) => backend.library.lrcPathFor(p),
   'lyrics:readLrc': (p) => backend.lyrics.readLrc(p),
   'lyrics:writeLrc': (p, text) => backend.lyrics.writeLrc(p, text),
   'lyrics:isSynced': (t) => backend.lyrics.isSynced(t),
@@ -61,6 +62,8 @@ const handlers = {
   'sources:ids': (cat) => backend.sources.sourceIds(cat),
   'sources:resolve': (cat) => backend.sources.resolveSources(cat),
   'sources:label': (id) => backend.sources.labelFor(id),
+
+  'mb:albumMeta': (artist, album) => backend.mb.fetchAlbumMetadata(artist, album),
 
   'repair:scanFile': (p) => backend.repair.scanFile(p),
   'repair:repairFile': (p) => backend.repair.repairFile(p),

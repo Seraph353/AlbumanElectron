@@ -80,3 +80,74 @@ describe('incremental rescan (Q3)', () => {
     assert.strictEqual(albA.tracks[1].title, 'TrackA2');
   });
 });
+
+describe('per-root cache retention (Q8)', () => {
+  // Junk files are enough: the cache stores the model, and titles fall
+  // back to the filename — no ffmpeg needed for these.
+  function junkLibrary(root, artist, album, track) {
+    fs.mkdirSync(path.join(root, artist, album), { recursive: true });
+    fs.writeFileSync(path.join(root, artist, album, track), 'not audio');
+  }
+  function legacyFile() {
+    return path.join(process.env.XDG_CONFIG_HOME, 'albuman', 'library_cache.json');
+  }
+
+  it('keeps a separate cache per library root (restart-fast for each)', async () => {
+    const rootA = fs.mkdtempSync(path.join(os.tmpdir(), 'albuman-q8-a-'));
+    const rootB = fs.mkdtempSync(path.join(os.tmpdir(), 'albuman-q8-b-'));
+    junkLibrary(rootA, 'A1', 'AlbA', '01 - TrackA.mp3');
+    junkLibrary(rootB, 'A2', 'AlbB', '01 - TrackB.mp3');
+    const artistsA = await b.library.scanLibrary(rootA);
+    await b.library.saveLibraryCache(rootA, artistsA, b.library.folderSignature(rootA));
+    const artistsB = await b.library.scanLibrary(rootB);
+    await b.library.saveLibraryCache(rootB, artistsB, b.library.folderSignature(rootB));
+
+    // B's save must not have discarded A's cache (the old single-file
+    // behaviour) — both roots reload instantly, also across restarts:
+    // loadLibraryCache is a pure disk read, no in-memory state involved.
+    const loadedA = b.library.loadLibraryCache(rootA);
+    assert.ok(loadedA, 'root A cache must survive root B being cached');
+    assert.strictEqual(loadedA[0].name, 'A1');
+    assert.strictEqual(loadedA[0].albums[0].tracks[0].title, 'TrackA');
+    const loadedB = b.library.loadLibraryCache(rootB);
+    assert.ok(loadedB, 'root B cache must load');
+    assert.strictEqual(loadedB[0].albums[0].tracks[0].title, 'TrackB');
+    // and the incremental rescan of A still reuses A's own cache
+    const freshA = await b.library.scanLibrary(rootA);
+    assert.strictEqual(freshA[0].albums[0].tracks[0].title, 'TrackA');
+  });
+
+  it('reads a legacy single-file cache and migrates it away on save', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'albuman-q8-leg-'));
+    junkLibrary(root, 'A1', 'AlbA', '01 - TrackA.mp3');
+    const artists = await b.library.scanLibrary(root);
+    await b.library.saveLibraryCache(root, artists, b.library.folderSignature(root));
+    // simulate the pre-per-root state: only the legacy file exists
+    fs.renameSync(b.library.cachePath(root), legacyFile());
+
+    const loaded = b.library.loadLibraryCache(root);
+    assert.ok(loaded, 'legacy cache for this root must still be honoured');
+    assert.strictEqual(loaded[0].albums[0].tracks[0].title, 'TrackA');
+
+    await b.library.saveLibraryCache(root, artists, b.library.folderSignature(root));
+    assert.ok(fs.existsSync(b.library.cachePath(root)), 'per-root file written');
+    assert.ok(!fs.existsSync(legacyFile()), 'legacy file for this root must be cleaned up');
+    assert.strictEqual(b.library.loadLibraryCache(root)[0].name, 'A1');
+  });
+
+  it('never migrates away a legacy cache that belongs to another root', async () => {
+    const rootA = fs.mkdtempSync(path.join(os.tmpdir(), 'albuman-q8-mix-a-'));
+    const rootB = fs.mkdtempSync(path.join(os.tmpdir(), 'albuman-q8-mix-b-'));
+    junkLibrary(rootA, 'A1', 'AlbA', '01 - TrackA.mp3');
+    junkLibrary(rootB, 'A2', 'AlbB', '01 - TrackB.mp3');
+    const artistsA = await b.library.scanLibrary(rootA);
+    await b.library.saveLibraryCache(rootA, artistsA, b.library.folderSignature(rootA));
+    fs.renameSync(b.library.cachePath(rootA), legacyFile()); // legacy holds root A
+
+    const artistsB = await b.library.scanLibrary(rootB);
+    await b.library.saveLibraryCache(rootB, artistsB, b.library.folderSignature(rootB));
+    assert.ok(fs.existsSync(legacyFile()), "B's save must not delete A's legacy cache");
+    assert.strictEqual(b.library.loadLibraryCache(rootA)[0].name, 'A1',
+      'root A still loads from the untouched legacy file');
+  });
+});

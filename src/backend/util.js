@@ -45,6 +45,15 @@ function setSetting(key, value) {
   s[key] = value;
   saveSettings(s);
 }
+// Read-merge-save so concurrent writers (e.g. last_root from the library
+// loader vs flac_root from the FLAC window) can't drop each other's keys
+// (B11). Returns the merged settings object.
+function mergeSettings(partial) {
+  const p = (partial && typeof partial === 'object' && !Array.isArray(partial)) ? partial : {};
+  const merged = { ...loadSettings(), ...p };
+  saveSettings(merged);
+  return merged;
+}
 
 function defaultMusicRoot() {
   const cand = path.join(os.homedir(), 'Music');
@@ -77,6 +86,6 @@ function setupLogging() {
 }
 
 module.exports = {
-  APP_NAME, appdataBase, loadSettings, saveSettings,
+  APP_NAME, appdataBase, loadSettings, saveSettings, mergeSettings,
   getSetting, setSetting, defaultMusicRoot, log, setupLogging,
 };

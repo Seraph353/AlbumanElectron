@@ -2,6 +2,7 @@
 // Library scan + cache — port of albuman/library.py (BACKEND.md §3).
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { appdataBase, log } = require('./util');
 const tags = require('./tags');
 const lyrics = require('./lyrics');
@@ -100,6 +101,16 @@ function findLrc(audioPath) {
   }
   return { lrcPath: null, lrcSynced: null };
 }
+// Canonical .lrc companion path for an audio file: the sidecar findLrc()
+// would pick, or the derived default when none exists yet. The renderer
+// asks for this instead of re-deriving the path itself (B10).
+function lrcPathFor(audioPath) {
+  const found = findLrc(audioPath).lrcPath;
+  if (found) return found;
+  const base = path.basename(String(audioPath));
+  const stem = base.includes('.') ? base.slice(0, base.lastIndexOf('.')) : base;
+  return path.join(path.dirname(String(audioPath)), stem + '.lrc');
+}
 
 function audioFilesIn(folder) {
   let out = [];
@@ -142,7 +153,7 @@ async function scanLibrary(root) {
   // Incremental rescan: reuse the cached album (tracks + tag payloads) when
   // the album folder's signature is unchanged, instead of re-reading every
   // file's tags. Only new/changed albums pay the full scan cost.
-  const cached = readCachePayload();
+  const cached = readCachePayload(root);
   const cachedAlbums = new Map();
   if (cached && String(cached.root) === String(root) && cached.cache_version === CACHE_VERSION) {
     for (const a of (cached.artists || [])) {
@@ -242,13 +253,29 @@ function agreesOn(album, key) {
 }
 
 // ---- cache ----
-function cachePath() { return path.join(appdataBase(), 'library_cache.json'); }
-// Raw cache JSON regardless of staleness — input for incremental rescans.
-function readCachePayload() {
+// One cache file per library root (Q8): switching roots no longer
+// discards the other root's cache — each root reloads instantly on the
+// next start. The payload itself (and CACHE_VERSION) is unchanged.
+function legacyCachePath() { return path.join(appdataBase(), 'library_cache.json'); }
+function cachePath(root) {
+  const h = crypto.createHash('sha1').update(String(root)).digest('hex').slice(0, 16);
+  return path.join(appdataBase(), `library_cache-${h}.json`);
+}
+function readJsonCache(file) {
   try {
-    const d = JSON.parse(fs.readFileSync(cachePath(), 'utf8'));
+    const d = JSON.parse(fs.readFileSync(file, 'utf8'));
     if (d && typeof d === 'object' && !Array.isArray(d)) return d;
   } catch {}
+  return null;
+}
+// Raw cache JSON for a root regardless of staleness — the per-root file
+// first, then the pre-per-root single file (migration source). Input for
+// incremental rescans and the loadLibraryCache fast path.
+function readCachePayload(root) {
+  const perRoot = readJsonCache(cachePath(root));
+  if (perRoot) return perRoot;
+  const legacy = readJsonCache(legacyCachePath());
+  if (legacy && String(legacy.root) === String(root)) return legacy;
   return null;
 }
 function signatureMatches(a, b) {
@@ -319,16 +346,24 @@ async function saveLibraryCache(root, artists, signature) {
       })),
     })),
   };
-  try { fs.writeFileSync(cachePath(), JSON.stringify(payload), 'utf8'); } catch (e) {
+  try { fs.writeFileSync(cachePath(root), JSON.stringify(payload), 'utf8'); } catch (e) {
     log('Albuman.Library', 'warn', `cache save failed: ${e.message}`);
   }
+  // Migration: once the per-root file is written, the old single-file
+  // cache for this root is redundant — remove it so it can never shadow
+  // a different root's legacy cache.
+  try {
+    if (fs.existsSync(legacyCachePath())) {
+      const legacy = readJsonCache(legacyCachePath());
+      if (legacy && String(legacy.root) === String(root)) fs.unlinkSync(legacyCachePath());
+    }
+  } catch {}
   return true;
 }
 function loadLibraryCache(root) {
   try {
-    const raw = fs.readFileSync(cachePath(), 'utf8');
-    const data = JSON.parse(raw);
-    if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+    const data = readCachePayload(root);
+    if (!data) return null;
     if (String(data.root) !== String(root)) return null;
     if (data.cache_version !== CACHE_VERSION) return null;
     if (!Array.isArray(data.signature) || data.signature.length !== 3) return null;
@@ -367,7 +402,7 @@ async function reloadTrackTags(trackPath) {
 module.exports = {
   SCANNER_EXTS: [...SCANNER_EXTS], ALBUM_ART_NAMES, ARTIST_ART_NAMES,
   findAlbumArt, findArtistArt,
-  parseTrackNumber, parseTitleFromFilename, coreValues, lrcSynced, findLrc,
+  parseTrackNumber, parseTitleFromFilename, coreValues, lrcSynced, findLrc, lrcPathFor,
   audioFilesIn, scanLibrary, albumStats, consensus, agreesOn,
   folderSignature, saveLibraryCache, loadLibraryCache, reloadTrackTags, cachePath,
 };

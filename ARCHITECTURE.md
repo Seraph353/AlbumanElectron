@@ -59,7 +59,7 @@ handed out via native dialogs. Main enforces, *before* forwarding:
 | `fs:readImageB64` | library root or dialog paths only; image magic bytes; 64 MB cap |
 | `fs:deleteFile` | library root only; `.lrc`/image extensions only |
 | `art:writeFile` | base name ∈ {`folder`,`artist`}; folder in root |
-| `art:fetchAlbum`/`fetchArtist`, `lyrics:readLrc`/`writeLrc`, `changes:*`, `library:renameArtist` | path inside library root |
+| `art:fetchAlbum`/`fetchArtist`, `lyrics:lrcPath`/`readLrc`/`writeLrc`, `changes:*`, `library:renameArtist` | path inside library root |
 | `shell:open` | folders inside the library only |
 | `shell:openExternal` | `http(s)` URLs only |
 | `tags:*`, `art:extract`/`embed`, `flaccheck:*`, `remux:*` | unrestricted by design — core function channels that only ever receive model paths |
@@ -71,22 +71,23 @@ All channels return the same envelope: `{ok: true, result}` or
 
 | Module | Lines | Responsibility |
 |---|---|---|
-| `main.js` | 267 | Window, dialogs, trust checks, worker bridge, main-side channels |
-| `preload.js` | 27 | Channel allowlist; the only renderer↔main seam |
+| `main.js` | 273 | Window, dialogs, trust checks, worker bridge, main-side channels |
+| `preload.js` | 28 | Channel allowlist; the only renderer↔main seam |
 | `src/trust.js` | 31 | Library-root/dialog-path tracking and path checks |
-| `src/backend-worker.js` | 95 | Worker entry: channel → backend function dispatch, base64 conversions |
-| `src/backend/util.js` | 82 | Config dir, atomic `settings.json`, rotating log |
-| `src/backend/library.js` | 373 | Scan `<root>/<Artist>/<Album>/`, cache v4, incremental rescan |
+| `src/backend-worker.js` | 98 | Worker entry: channel → backend function dispatch, base64 conversions |
+| `src/backend/util.js` | 91 | Config dir, atomic `settings.json` (merge-safe), rotating log |
+| `src/backend/library.js` | 400 | Scan `<root>/<Artist>/<Album>/`, per-root cache v4, incremental rescan, canonical `.lrc` path |
 | `src/backend/tags.js` | 1191 | 22-field abstraction over 4 tag formats, ID3 splicer, backups |
 | `src/backend/lyrics.js` | 308 | `.lrc` sidecars, LRCLib/Genius chain, instrumental DB |
-| `src/backend/art.js` | 520 | Art sources, download/validate, extract/embed (mkdtemp for ffmpeg) |
+| `src/backend/art.js` | 521 | Art sources, download/validate, extract/embed (mkdtemp for ffmpeg) |
+| `src/backend/mb.js` | 71 | MusicBrainz release search/lookup mapped to the tag vocabulary |
 | `src/backend/sources.js` | 92 | Source registry; user order + custom sources from settings |
 | `src/backend/repair.js` | 174 | ID3 TXXX/APIC repair on the splicer |
 | `src/backend/flaccheck.js` | 1045 | Container/codec identification, verification, spectral heuristic, spectrogram |
 | `src/backend/remux.js` | 170 | Lossless remux planning/execution with MD5 verification |
 | `src/backend/changes.js` | 180 | Change-log drafting from filesystem snapshots |
 | `src/backend/mm.js` | 19 | Lazy ESM loader for music-metadata |
-| `renderer/renderer.js` | 1066 | All UI (tabs, modals, tree, editors) |
+| `renderer/renderer.js` | 1182 | All UI (tabs, modals, tree, editors) |
 | `cli/flaccheck.js`, `cli/changes.js` | 126 | Standalone CLI over the same backend |
 
 ## Data model
@@ -113,7 +114,12 @@ Artist   name, folder, art_file, albums[]
 
 ## Cache (version 4)
 
-`~/.config/albuman/library_cache.json`. Two signature layers, both
+One file per library root: `~/.config/albuman/library_cache-<sha1(root)>.json`,
+so switching roots keeps each root's cache and every root reloads
+instantly between starts. A pre-existing single-file
+`library_cache.json` is still read when it matches the root (migration),
+and removed once that root's per-root file is saved. Two signature
+layers, both
 `[count, newest_mtime, sorted_names_joined_with_\x01]` over the counted
 files (audio, `.lrc`, recognised art names) of a folder:
 
@@ -153,9 +159,11 @@ worth knowing:
   match) → miss → `library:scan` (incremental) → `library:saveCache`.
 - **Tag edit**: build changes → `tags:plan` diff → confirm → `tags:backup`
   (file copies + manifest, 5 sessions kept) → `tags:write` per track →
-  `library:reloadTrack` → `library:saveCache`.
+  `library:reloadTrack` → `library:saveCache`. The MusicBrainz fill
+  (`mb:albumMeta` → review modal) commits through this same tail.
 - **Lyrics fetch**: `lyrics:fetch` walks the configured sources; LRCLib
-  results auto-save to the `.lrc` sidecar, scraped results land in
+  results auto-save to the `.lrc` sidecar (path from `lyrics:lrcPath`,
+  never re-derived in the renderer), scraped results land in
   `pending_lyrics` for review. Bulk fetch is LRCLib-only by design.
 - **FLAC check/remux**: `flaccheck:checkPaths` reports per file;
   `remux:plan` refuses anything that would hide a lossy source;
@@ -177,7 +185,9 @@ worth knowing:
 - Bulk-edit paste blocks: one `field = value` per line, `=` or `:`,
   `#`/`//` comments, `;`/`,` split list fields, `-` clears; unknown lines
   are reported before anything is written.
-- Settings writes are atomic (tmp + rename); the log rotates at 1 MB × 3.
+- Settings writes are atomic (tmp + rename) and go through
+  `settings:merge` (load-merge-save) so concurrent writers can't drop
+  each other's keys; the log rotates at 1 MB × 3.
 
 ## Extension points
 

@@ -120,32 +120,34 @@ Roughly in value order; all fit the existing "folder-based library, tags/art/lyr
 - **Fixed** (this pass): **A3/A5** — documentation now describes this codebase: new [README.md](README.md) (features, requirements, install, CLI, config, safety model), [ARCHITECTURE.md](ARCHITECTURE.md) rewritten for the Electron app (process model, trust boundary, module map, cache v4, extension points, test layout), [BACKEND.md](BACKEND.md) header and the sections the port changed (§3.3 cache, §4.4 write path, §7 embed, §4.8 restore) updated to current behaviour, and provenance notes added to the historical research docs. Dead `src/backend/repair-worker.js` removed (absorbed by the backend worker).
 - **Fixed** (this pass): **A6** — packaging and CI: electron-builder config (AppImage + deb + rpm; deb/rpm `Depends: ffmpeg, flac`; ffmpeg not bundled by design), `dist*` scripts, GitHub Actions workflow (tests → build → artifacts, `v*` tags publish releases). The packaged AppImage was smoke-tested end-to-end (backend worker runs from inside the asar; no unpacking needed). Placeholder icon and `UNLICENSED` license await the owner's choices.
 - **Fixed** (later commits `644a2d9`/`e428ea8`/`f9a2443`, not by this review): license/author resolved in package.json; the local ground-truth corpus under `context/` gitignored; and a real port bug found via that corpus — the spectral edge+wall verdict could never fire (inverted wall subtraction), fixed together with an album-context corroboration layer, a `dev/spectral-validation/` harness, and `test/flaccheck-spectral.test.js`. Corpus validation is green: fake FLAC 9/9, fake WAV 8/9 (documented borderline), real FLAC 0/9.
+- **Fixed (this pass, 2026-11-25)**: **B10** — the renderer no longer re-derives `.lrc` paths; `library.lrcPathFor()` (existing sidecar, else the derived default) is exposed over a trust-checked `lyrics:lrcPath` worker channel and used at all four renderer write sites. **B11** — settings writes go through a new `settings:merge` channel (`util.mergeSettings`, load-merge-save); `loadRoot`, the FLAC window and the sources modal each send only their own keys, and the racy whole-object `settings:set` channel is removed. **§5.1** — MusicBrainz album-metadata fetch: new [src/backend/mb.js](src/backend/mb.js) (release search + lookup, 1 req/s politeness, mapped onto the tag vocabulary) behind `mb:albumMeta`; the tags tab's "MusicBrainz…" modal pairs local tracks with the matched release (order when counts match, disc/track number otherwise) and commits through the same validate → plan → confirm → backup → write tail as Save Tags (`commitTagJobs`). Covered by [test/followups.test.js](test/followups.test.js); 58/58 tests pass and the live MB fetch was smoke-tested (OK Computer → score 100, correct title/artist/label/tracklist).
+- **Fixed (this pass, 2026-11-25, later the same day)**: **Q8** — the scan cache is now one file per library root (`library_cache-<sha1(root)>.json`) instead of a single global `library_cache.json`, so each root's cache survives restarts *and* root switches (previously opening another root discarded the first's cache). A legacy single-file cache is still honoured when it matches the root and is removed once that root's per-root file is saved; a legacy cache belonging to a different root is never migrated away. Covered by three new tests in [test/incremental.test.js](test/incremental.test.js). Note the cache was already persisted between starts before this change — `loadRoot` tries `library:loadCache` first and only rescans on a signature mismatch; Q8 closed the root-switching gap.
 - **Residual, accepted**: `tags:*`, `art:extract`/`art:embed`, `flaccheck:*`, `remux:*` channels still accept arbitrary paths by design (they are the app's core function and only ever receive model paths from the renderer).
 
 ## 8. For the next agent (updated 2026-11-25)
 
 State of the tree at this writing: all findings from §1–§4 that mattered are
-fixed (B1–B9, S1–S9, Q1–Q3, A1–A6 plus the later spectral wall-sign fix);
-**50/50 tests pass**; `npm audit` clean; the corpus harness
+fixed (B1–B11, S1–S9, Q1–Q3, Q8, A1–A6 plus the later spectral wall-sign fix);
+the §5.1 MusicBrainz album-metadata fetch is implemented; **61/61 tests
+pass**; `npm audit` clean; the corpus harness
 (`node dev/spectral-validation/verify.js`) is green. What remains, in
 suggested order:
 
-1. **Small correctness items never picked up** —
-   **B10**: the renderer re-derives `.lrc` paths at three sites
-   (`renderer.js` ~609/634/649) instead of using the backend's `findLrc`
-   logic; expose the path over IPC or return it from `lyrics:fetch`.
-   **B11**: settings read-modify-write races (`loadRoot` writes `last_root`
-   while the FLAC window writes `flac_root`; interleaving drops a key) —
-   add a `settings:merge` IPC. **B12**: multi-disc folders (`CD1/CD2`) are
-   scanned flat with no `discnumber` inference — feature-sized, see §5.9.
-2. **Feature work from §5**, starting with the MusicBrainz album-metadata
-   fetch (the art chain already searches MusicBrainz; reuse it to offer a
-   tag-fill plan in the existing diff/confirm flow).
+1. **B12 — multi-disc awareness** (feature-sized, §5.9): `CD1/CD2` folders
+   are still scanned flat with no `discnumber` inference. Note the
+   MusicBrainz fill already writes `discnumber` (and per-disc track
+   numbers) when the matched release has multiple media, but the scanner
+   itself still flattens the folders.
+2. **Feature work from §5** beyond the MB fetch: file renaming from tags
+   (§5.2), duplicate detection (§5.3), watch mode (§5.4), the backup/undo
+   browser (§5.5), etc.
 3. **Corpus growth**: `context/` holds one album (acloudyskye). More albums
    — dark masters, dynamic material, other MP3 encoders — would strengthen
    the spectral validation; the corpus's own `CONTEXT.md` instructs asking
    the user to add files if the samples prove insufficient.
-4. **Polish**: the packaging icon (`build/icon.png`) is a placeholder.
+4. **Polish**: the packaging icon (`build/icon.png`) is a placeholder —
+   this is the owner's design choice, not something an agent should pick
+   unilaterally.
 5. **Do not** re-tune the spectral thresholds: `05 - Basin.wav` missing at
    −15.2 dB vs the −15.5 cut is a documented borderline
    (`SPECTRAL_RESEARCH.md §11`), not a regression.

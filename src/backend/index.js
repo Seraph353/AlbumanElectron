@@ -6,6 +6,7 @@ module.exports = {
   lyrics: require('./lyrics'),
   library: require('./library'),
   art: require('./art'),
+  mb: require('./mb'),
   repair: require('./repair'),
   flaccheck: require('./flaccheck'),
   remux: require('./remux'),
