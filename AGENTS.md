@@ -84,7 +84,7 @@ commit, message in the established format:
 - bullet per meaningful change, referencing finding ids
   (B10, Q8, §5.1, …) the way the existing history does
 
-Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+Co-authored-by: GLM 5.3 (Z.ai) <noreply@z.ai>
 ```
 
 - **Types used in this history:** `fix`, `perf`, `feat`, `docs`,
@@ -94,7 +94,10 @@ Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
   `fix: §8 followups — B10/B11, MusicBrainz album fill (§5.1), per-root cache (Q8)`.
 - **Body:** wrapped bullets explaining what and why; include test
   counts when they changed (e.g. "61/61 pass").
-- **Trailer:** always end with the `Co-authored-by: Copilot` line above.
+- **Trailer:** always end with a `Co-authored-by:` line that names the
+  LLM that actually did the work — use your real model name, never a
+  vague vendor tag. Current example:
+  `Co-authored-by: GLM 5.3 (Z.ai) <noreply@z.ai>`.
 - **Push** with `git push origin master` when credentials are
   available. If authentication fails, say so explicitly and leave the
   commit local — never work around missing credentials.
