@@ -3,8 +3,8 @@
   "version": "1.0.0",
   "description": "Albuman \u2014 folder-based music library manager (Electron port of the Python Albuman backend)",
   "main": "main.js",
-  "license": "UNLICENSED",
-  "author": "seraph353 <seraph353@gmail.com>",
+  "license": "No work can be owned when created by AI. No rights reserved.",
+  "author": "Enveeous",
   "scripts": {
     "start": "electron .",
     "dev": "electron . --dev",
@@ -44,7 +44,7 @@
         "rpm"
       ],
       "category": "AudioVideo;Audio",
-      "maintainer": "seraph353 <seraph353@gmail.com>",
+      "maintainer": "seraph353",
       "icon": "build/icon.png",
       "syncDesktopName": true
     },
