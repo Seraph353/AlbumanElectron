@@ -113,10 +113,17 @@ stream-copies (never re-encodes) and verifies the result before publishing.
 npm test
 ```
 
-34 tests: tag vocabulary and ID3 splicing, library parsing, cache round-trip
+50 tests: tag vocabulary and ID3 splicing, library parsing, cache round-trip
 and incremental rescan, backup/restore, the backend worker bridge, the IPC
-trust boundary, and the FLAC spectrogram. ffmpeg-dependent tests skip
-gracefully when ffmpeg is absent.
+trust boundary, and the FLAC spectrogram/spectral heuristic. ffmpeg-dependent
+tests skip gracefully when ffmpeg is absent.
+
+The spectral heuristic additionally has an end-to-end harness:
+`node dev/spectral-validation/verify.js` scores the engine against a local
+ground-truth corpus under `context/` (real FLAC/MP3 plus fake upward
+transcodes; gitignored, ~1.4 GB, not in CI — see
+`context/fraud/acloudyskye/False Files/CONTEXT.md`). Run it by hand after
+any change to the heuristic.
 
 ## Packaging
 
@@ -137,8 +144,8 @@ somewhere and point `LD_LIBRARY_PATH` at it).
 
 CI (`.github/workflows/build.yml`) runs the tests and builds all three
 artifacts on every push; pushing a `v*` tag publishes a GitHub Release with
-them. The icon at `build/icon.png` is a placeholder, and the package
-license is `UNLICENSED` pending a decision — replace both when convenient.
+them. The icon at `build/icon.png` is a placeholder — replace when
+convenient. (The license field is set per the owner's choice.)
 
 ## Documentation
 

@@ -101,7 +101,7 @@ Roughly in value order; all fit the existing "folder-based library, tags/art/lyr
 
 ## 6. Suggested priority order
 
-*(Items 1, 2 and the B2–B6 cluster are done — see §7. Remaining: 3, 5, 6, 7.)*
+*(All seven items are done — see §7 and §8. What remains is listed in §8.)*
 
 1. **B1** — stop `writeTags` from wiping non-canonical metadata (data loss, violates the port's own spec).
 2. **S1 + S2** — mkdtemp for temp files; upgrade Electron to a supported major.
@@ -119,4 +119,33 @@ Roughly in value order; all fit the existing "folder-based library, tags/art/lyr
 - **Fixed** (this pass): **Q2** — the spectrogram decodes the whole span once and windows it in memory (one ffmpeg call instead of one per pixel column; a 45s-span render dropped from ~720 spawns to 0.5s). **Q3** — incremental rescan: the cache stores a per-album signature and `scanLibrary` reuses cached albums (tracks + tag payloads) whose folder is unchanged, so a single edited file no longer forces re-reading every file's tags. `CACHE_VERSION` bumped to 4; covered by [test/incremental.test.js](test/incremental.test.js).
 - **Fixed** (this pass): **A3/A5** — documentation now describes this codebase: new [README.md](README.md) (features, requirements, install, CLI, config, safety model), [ARCHITECTURE.md](ARCHITECTURE.md) rewritten for the Electron app (process model, trust boundary, module map, cache v4, extension points, test layout), [BACKEND.md](BACKEND.md) header and the sections the port changed (§3.3 cache, §4.4 write path, §7 embed, §4.8 restore) updated to current behaviour, and provenance notes added to the historical research docs. Dead `src/backend/repair-worker.js` removed (absorbed by the backend worker).
 - **Fixed** (this pass): **A6** — packaging and CI: electron-builder config (AppImage + deb + rpm; deb/rpm `Depends: ffmpeg, flac`; ffmpeg not bundled by design), `dist*` scripts, GitHub Actions workflow (tests → build → artifacts, `v*` tags publish releases). The packaged AppImage was smoke-tested end-to-end (backend worker runs from inside the asar; no unpacking needed). Placeholder icon and `UNLICENSED` license await the owner's choices.
-- **Residual, accepted**: `tags:*`, `art:extract`/`art:embed`, `flaccheck:*`, `remux:*` channels still accept arbitrary paths by design (they are the app's core function and only ever receive model paths from the renderer). Remaining open items: the §5 feature list.
+- **Fixed** (later commits `644a2d9`/`e428ea8`/`f9a2443`, not by this review): license/author resolved in package.json; the local ground-truth corpus under `context/` gitignored; and a real port bug found via that corpus — the spectral edge+wall verdict could never fire (inverted wall subtraction), fixed together with an album-context corroboration layer, a `dev/spectral-validation/` harness, and `test/flaccheck-spectral.test.js`. Corpus validation is green: fake FLAC 9/9, fake WAV 8/9 (documented borderline), real FLAC 0/9.
+- **Residual, accepted**: `tags:*`, `art:extract`/`art:embed`, `flaccheck:*`, `remux:*` channels still accept arbitrary paths by design (they are the app's core function and only ever receive model paths from the renderer).
+
+## 8. For the next agent (updated 2026-11-25)
+
+State of the tree at this writing: all findings from §1–§4 that mattered are
+fixed (B1–B9, S1–S9, Q1–Q3, A1–A6 plus the later spectral wall-sign fix);
+**50/50 tests pass**; `npm audit` clean; the corpus harness
+(`node dev/spectral-validation/verify.js`) is green. What remains, in
+suggested order:
+
+1. **Small correctness items never picked up** —
+   **B10**: the renderer re-derives `.lrc` paths at three sites
+   (`renderer.js` ~609/634/649) instead of using the backend's `findLrc`
+   logic; expose the path over IPC or return it from `lyrics:fetch`.
+   **B11**: settings read-modify-write races (`loadRoot` writes `last_root`
+   while the FLAC window writes `flac_root`; interleaving drops a key) —
+   add a `settings:merge` IPC. **B12**: multi-disc folders (`CD1/CD2`) are
+   scanned flat with no `discnumber` inference — feature-sized, see §5.9.
+2. **Feature work from §5**, starting with the MusicBrainz album-metadata
+   fetch (the art chain already searches MusicBrainz; reuse it to offer a
+   tag-fill plan in the existing diff/confirm flow).
+3. **Corpus growth**: `context/` holds one album (acloudyskye). More albums
+   — dark masters, dynamic material, other MP3 encoders — would strengthen
+   the spectral validation; the corpus's own `CONTEXT.md` instructs asking
+   the user to add files if the samples prove insufficient.
+4. **Polish**: the packaging icon (`build/icon.png`) is a placeholder.
+5. **Do not** re-tune the spectral thresholds: `05 - Basin.wav` missing at
+   −15.2 dB vs the −15.5 cut is a documented borderline
+   (`SPECTRAL_RESEARCH.md §11`), not a regression.

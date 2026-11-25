@@ -82,7 +82,7 @@ All channels return the same envelope: `{ok: true, result}` or
 | `src/backend/art.js` | 520 | Art sources, download/validate, extract/embed (mkdtemp for ffmpeg) |
 | `src/backend/sources.js` | 92 | Source registry; user order + custom sources from settings |
 | `src/backend/repair.js` | 174 | ID3 TXXX/APIC repair on the splicer |
-| `src/backend/flaccheck.js` | 1008 | Container/codec identification, verification, spectral heuristic, spectrogram |
+| `src/backend/flaccheck.js` | 1045 | Container/codec identification, verification, spectral heuristic, spectrogram |
 | `src/backend/remux.js` | 170 | Lossless remux planning/execution with MD5 verification |
 | `src/backend/changes.js` | 180 | Change-log drafting from filesystem snapshots |
 | `src/backend/mm.js` | 19 | Lazy ESM loader for music-metadata |
@@ -205,6 +205,15 @@ worth knowing:
    mix can read as band-limited, which is why `band_limited` is a warning
    whose message says so. Validation numbers and the lock-in rule are in
    [SPECTRAL_RESEARCH.md](SPECTRAL_RESEARCH.md) — do not re-tune thresholds.
+   **History**: the port originally shipped the rule broken (an inverted
+   wall subtraction meant the edge+wall verdict could never fire — 0/9 on
+   the ground-truth corpus); fixed in `f9a2443` together with an
+   album-context corroboration layer. After any change to the heuristic,
+   run the corpus harness `node dev/spectral-validation/verify.js`
+   (expects: fake FLAC 9/9, fake WAV 8/9 — `05 - Basin.wav` is a
+   documented borderline — real FLAC 0/9). The corpus lives in the
+   **gitignored** `context/` folder (local only, ~1.4 GB); its layout and
+   rules are described in `context/fraud/acloudyskye/False Files/CONTEXT.md`.
 2. **Renderer duplicates backend knowledge**: `FIELD_DEFS`, the
    required-keys list and `.lrc` path derivation are re-implemented in
    `renderer.js` and can drift from `tags.js`/`library.js`.
@@ -212,8 +221,7 @@ worth knowing:
    User-Agent — fragile and ToS-hostile; it will break on markup changes.
 4. **Packaging is wired but unpolished**: electron-builder produces
    AppImage/deb/rpm (`npm run dist`, CI in `.github/workflows/build.yml`;
-   deb/rpm declare `Depends: ffmpeg, flac`). The icon is a placeholder and
-   the license is `UNLICENSED` pending a decision.
+   deb/rpm declare `Depends: ffmpeg, flac`). The icon is a placeholder.
 
 ## Tests
 
@@ -221,7 +229,7 @@ worth knowing:
 npm test        # node --test test/*.test.js
 ```
 
-34 tests, stdlib `node:test` only. Layout:
+50 tests, stdlib `node:test` only. Layout:
 
 | File | Covers |
 |---|---|
@@ -231,6 +239,7 @@ npm test        # node --test test/*.test.js
 | `test/trust.test.js` | IPC trust boundary: root containment, traversal, dialog paths |
 | `test/backend-worker.test.js` | Worker bridge protocol, error propagation, junk-file scan, concurrency |
 | `test/incremental.test.js` | Single-decode spectrogram, incremental rescan reuse, new-file pickup |
+| `test/flaccheck-spectral.test.js` | Spectral heuristic maths: wall sign, notch gate, window matching, album-context corroboration |
 
 Isolation: every file that touches config redirects `XDG_CONFIG_HOME` into a
 temp dir before requiring the backend, so cache/backup/log writes never
