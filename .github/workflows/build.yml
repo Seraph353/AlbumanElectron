@@ -16,8 +16,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Install flac (ffmpeg is preinstalled; flac enables full verification tests)
-        run: sudo apt-get update && sudo apt-get install -y flac
+      - name: Install flac and ffmpeg (flac enables full verification tests; ffmpeg generates test audio)
+        run: sudo apt-get update && sudo apt-get install -y flac ffmpeg
       - run: npm test
 
   package:

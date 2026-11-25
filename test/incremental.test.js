@@ -40,7 +40,7 @@ describe('spectrogram (Q2)', () => {
 });
 
 describe('incremental rescan (Q3)', () => {
-  it('reuses cached albums whose signature is unchanged', async () => {
+  maybeIt('reuses cached albums whose signature is unchanged', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'albuman-incr-lib-'));
     fs.mkdirSync(path.join(root, 'A1', 'AlbA'), { recursive: true });
     fs.mkdirSync(path.join(root, 'A2', 'AlbB'), { recursive: true });
@@ -66,7 +66,7 @@ describe('incremental rescan (Q3)', () => {
     } finally { tags.readInfo = orig; }
   });
 
-  it('rescans albums that gained a file', async () => {
+  maybeIt('rescans albums that gained a file', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'albuman-incr-lib2-'));
     fs.mkdirSync(path.join(root, 'A1', 'AlbA'), { recursive: true });
     makeAudio(path.join(root, 'A1', 'AlbA', '01.mp3'), 'TrackA');
