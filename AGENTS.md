@@ -98,6 +98,13 @@ Co-authored-by: GLM 5.3 (Z.ai) <noreply@z.ai>
   LLM that actually did the work — use your real model name, never a
   vague vendor tag. Current example:
   `Co-authored-by: GLM 5.3 (Z.ai) <noreply@z.ai>`.
-- **Push** with `git push origin master` when credentials are
-  available. If authentication fails, say so explicitly and leave the
-  commit local — never work around missing credentials.
+- **Push is performed by the user, not the agent.** The agent
+  environment has no GitHub credentials (no `gh` CLI, SSH keys, or
+  credential helper), so `git push` always fails there. Commit locally,
+  then tell the user explicitly that `git push origin master` is needed
+  from their authenticated terminal. Never attempt to work around
+  missing credentials, and never rewrite commits that are already
+  published — if local and `origin/master` diverge, realign with
+  `git reset --hard origin/master` and re-apply any unfinished work as
+  a new commit. Publication can be verified read-only via the GitHub
+  API (latest commit on `master`).
