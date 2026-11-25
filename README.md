@@ -125,28 +125,26 @@ tests skip gracefully when ffmpeg is absent.
 
 The spectral heuristic additionally has an end-to-end harness:
 `node dev/spectral-validation/verify.js` scores the engine against a local
-ground-truth corpus under `context/`. The corpus is gitignored and never committed; it is the owner's private reference set of FLACs, MP3s and WAVs that the heuristic is tuned to. If you wish to perform your own validation, you must build your own corpus: the script hardcodes the artist and folder names below (see `GROUPS` in `dev/spectral-validation/verify.js`), so either reuse this exact layout or adjust the paths in `GROUPS`. The expected layout of the context directory is:
+ground-truth corpus under `context/`. The corpus is gitignored and never committed; it is the owner's private reference set of FLACs, MP3s and WAVs that the heuristic is tuned to. If you wish to perform your own validation, build your own corpus: the script discovers audio files recursively under `context/fraud` and `context/real`, so artist and folder names are free-form — but all four categories are required. The expected layout of the context directory is:
 
 ```
 context/
   fraud/
-    acloudyskye/
-      False Files/
-        FLAC/
-          <track>.flac
-        WAV/
-          <track>.wav
-  real/
-    acloudyskye/
-      Real FLAC/
+    <artist>/
+      <any folders>/
         <track>.flac
-      Real MP3/
+        <track>.wav
+  real/
+    <artist>/
+      <any folders>/
+        <track>.flac
         <track>.mp3
 ```
 
-The fraud FLAC and WAV groups must fire (with `05 - Basin.wav` a
-documented borderline), the real FLACs must pass, and the real MP3s are
-a sensitivity reference only — reported, never scored.
+Every FLAC and WAV under `fraud/` must fire (be flagged as lossy-sourced),
+every FLAC under `real/` must pass, and the real MP3s are a sensitivity
+reference only — reported, never scored. A missing or empty category fails
+the run.
 
 ## Packaging
 

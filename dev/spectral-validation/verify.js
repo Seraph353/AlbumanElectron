@@ -1,12 +1,13 @@
 'use strict';
 // End-to-end verification of the spectral heuristic over the context corpus.
-// Mirrors the Python-era dev/spectral-validation/verify_engine.py convention.
 //
 //   node dev/spectral-validation/verify.js
 //
-// Expect: FAKE (flac) 9/9 fire, FAKE (wav) 8/9 fire (05 - Basin.wav is a
-// documented borderline at -15.2 dB vs the -15.5 threshold), REAL flac 0/9.
-// The real MP3s are a sensitivity reference only (reported, not scored).
+// The corpus is discovered generically: artist and folder names are
+// free-form. Every *.flac and *.wav anywhere under context/fraud must
+// fire; every *.flac under context/real must pass; real MP3s are a
+// sensitivity reference (reported, never scored). All four categories
+// are required — an empty one fails the run.
 const path = require('path');
 const fs = require('fs');
 const { spawnSync } = require('child_process');
@@ -14,12 +15,28 @@ const { spectralFacts, haveFfmpeg } = require('../../src/backend/flaccheck');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const CTX = path.join(ROOT, 'context');
+// Borderline files excused from the must-fire expectation. Specific to
+// the owner's corpus (see SPECTRAL_RESEARCH.md §11); other corpora
+// simply never match these names.
 const KNOWN_BORDERLINE = new Set(['05 - Basin.wav']);
+
+function walk(dir, out = []) {
+  if (!fs.existsSync(dir)) return out;
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) walk(p, out);
+    else out.push(p);
+  }
+  return out;
+}
+
+const fraudFiles = walk(path.join(CTX, 'fraud'));
+const realFiles = walk(path.join(CTX, 'real'));
 const GROUPS = [
-  ['FAKE flac (must fire)', path.join(CTX, 'fraud/acloudyskye/False Files/FLAC'), 'fire'],
-  ['FAKE wav (must fire)', path.join(CTX, 'fraud/acloudyskye/False Files/WAV'), 'fire'],
-  ['REAL flac (must pass)', path.join(CTX, 'real/acloudyskye/Real FLAC'), 'pass'],
-  ['REAL mp3 (sensitivity ref)', path.join(CTX, 'real/acloudyskye/Real MP3'), 'ref'],
+  ['FAKE flac (must fire)', 'fire', fraudFiles.filter(f => /\.flac$/i.test(f))],
+  ['FAKE wav (must fire)', 'fire', fraudFiles.filter(f => /\.wav$/i.test(f))],
+  ['REAL flac (must pass)', 'pass', realFiles.filter(f => /\.flac$/i.test(f))],
+  ['REAL mp3 (sensitivity ref)', 'ref', realFiles.filter(f => /\.mp3$/i.test(f))],
 ];
 
 function durationOf(file) {
@@ -31,14 +48,21 @@ function durationOf(file) {
 
 (async () => {
   if (!haveFfmpeg()) { console.error('ffmpeg is required'); process.exit(2); }
+  if (!fs.existsSync(CTX)) {
+    console.error(`no corpus found at ${CTX} — see README.md for the expected layout`);
+    process.exit(2);
+  }
   let failures = 0;
-  for (const [label, dir, expect] of GROUPS) {
-    if (!fs.existsSync(dir)) { console.log(`-- ${label}: MISSING (${dir})`); continue; }
-    const files = fs.readdirSync(dir).filter(f => /\.(flac|wav|mp3)$/i.test(f)).sort();
-    let hit = 0, scored = 0;
+  for (const [label, expect, files] of GROUPS) {
     console.log(`\n== ${label} ==`);
-    for (const f of files) {
-      const full = path.join(dir, f);
+    if (files.length === 0) {
+      console.log('  MISSING: no files in this category — it is required');
+      failures++;
+      continue;
+    }
+    let hit = 0, scored = 0;
+    for (const full of files.sort()) {
+      const f = path.relative(CTX, full);
       const dur = durationOf(full);
       const t0 = Date.now();
       const facts = await spectralFacts(full, dur, 16);
@@ -58,7 +82,7 @@ function durationOf(file) {
       console.log(`  ${f}: ${fire ? 'FIRE ' : 'pass '} rolloff=${facts.rolloff_hz || 0} edge=${w} wall=${wd}dB ` +
         `win=${facts.windows} match=${facts.matching_windows} (${ms}ms)`);
       if (expect === 'fire' && !fire) {
-        if (KNOWN_BORDERLINE.has(f)) console.log(`  .. ${f}: known borderline (see SPECTRAL_RESEARCH.md §11)`);
+        if (KNOWN_BORDERLINE.has(path.basename(f))) console.log(`  .. ${f}: known borderline (see SPECTRAL_RESEARCH.md §11)`);
         else failures++;
       }
       if (expect === 'pass' && fire) failures++;
