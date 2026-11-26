@@ -85,8 +85,24 @@ function resolveSources(kind) {
   return specs;
 }
 
+// Everything the Settings source manager needs in one call (Q9): the
+// built-in lists (id + human label, default order), the user's custom
+// sources (malformed entries dropped) and the custom types the UI can
+// create. Read-only; the UI commits through settings:merge.
+function catalog() {
+  const builtin = {
+    lyrics_sources: LYRICS_SOURCES.map(([id, label]) => ({ id, label })),
+    album_art_sources: ALBUM_ART_SOURCES.map(([id, label]) => ({ id, label })),
+    artist_art_sources: ARTIST_ART_SOURCES.map(([id, label]) => ({ id, label })),
+  };
+  const custom = customSources()
+    .filter(c => c && typeof c === 'object' && c.id && c.type)
+    .map(c => ({ ...c }));
+  return { builtin, custom, types: CUSTOM_TYPES };
+}
+
 module.exports = {
   LYRICS_SOURCES, ALBUM_ART_SOURCES, ARTIST_ART_SOURCES,
   CATEGORY_KEYS, CUSTOM_TYPES,
-  categoryLabel, sourceIds, customSources, labelFor, resolveSources,
+  categoryLabel, sourceIds, customSources, labelFor, resolveSources, catalog,
 };

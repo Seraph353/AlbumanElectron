@@ -30,6 +30,9 @@ behavioural spec it implements is [BACKEND.md](docs/BACKEND.md).
   audio files; per-source "choose mode".
 - **Lyrics**: LRCLib (synced + plain) and Genius scraping, `.lrc` sidecars,
   embedded USLT/SYLT lyrics, instrumental database.
+- **Settings**: lyrics/art sources managed as ordered checkbox lists with
+  human labels (no hand-typed internal ids), custom LRCLib-compatible
+  instances and image URL templates, choose mode, remux-backup option.
 - **FLAC check & remux**: identify the real container/codec of a file,
   verify (`flac -t` / decoded MD5), detect lossy sources by spectral shape
   (`--deep`), and losslessly remux FLAC-in-MP4 etc. into native FLAC.
@@ -121,7 +124,7 @@ stream-copies (never re-encodes) and verifies the result before publishing.
 
 | File | Purpose |
 |---|---|
-| `settings.json` | last library root, source order, choose mode, remux-backup option (written atomically) |
+| `settings.json` | last library root, source order + custom sources, choose mode, remux-backup option (written atomically) |
 | `library_cache-<hash>.json` | one scan cache per library root (version 4: global + per-album signatures) — each root reloads instantly between starts; a legacy single `library_cache.json` is migrated on first save |
 | `instrumentals.json` | instrumental database (`artist|title` keys) |
 | `backups/` | pre-write file-copy backup sessions (5 kept) |
@@ -145,7 +148,7 @@ stream-copies (never re-encodes) and verifies the result before publishing.
 npm test
 ```
 
-88 tests: tag vocabulary and ID3 splicing, library parsing, cache round-trips
+90 tests: tag vocabulary and ID3 splicing, library parsing, cache round-trips
 and incremental rescan, backup/restore, the backend worker bridge, the IPC
 trust boundary, the FLAC spectrogram/spectral heuristic, and detector
 calibration (threshold search, profile persistence and fallback). ffmpeg-dependent

@@ -403,6 +403,21 @@ code { background: #111; padding: 1px 6px; border-radius: 6px; }
 #mb-album label { display: block; margin: 2px 0; font-size: 12px; }
 .modal td, .modal th { border: 1px solid var(--border); padding: 6px 10px; font-size: 12px; }
 .modal textarea, .modal input[type="text"], .modal input:not([type]) { width: 100%; background: #101010; color: var(--fg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+.modal select { background: #101010; color: var(--fg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+
+/* ---- settings modal: source manager (Q9) ---- */
+.s-head { margin: 18px 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); }
+.s-head:first-child { margin-top: 0; }
+.src-list { display: flex; flex-direction: column; gap: 4px; }
+.src-row { display: flex; align-items: center; gap: 10px; background: var(--card); border: 1px solid var(--border); border-radius: 9px; padding: 6px 10px; }
+.src-row.off { opacity: .55; }
+.src-row .src-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.src-row code { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11px; }
+.src-ord { display: flex; gap: 4px; }
+.btn.mini { padding: 2px 8px; font-size: 12px; border-radius: 7px; }
+#s-addform { display: grid; grid-template-columns: minmax(150px, auto) minmax(130px, auto) 1fr auto; gap: 8px; margin-top: 8px; }
+#s-chint { margin-top: 6px; }
+.s-check { display: block; margin: 8px 0; }
 .choices { display: flex; gap: 10px; flex-wrap: wrap; }
 .choices figure { margin: 0; cursor: pointer; border: 2px solid transparent; border-radius: 12px; overflow: hidden; background: #141414; }
 .choices figure.sel { border-color: var(--accent); }

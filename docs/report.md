@@ -92,7 +92,7 @@ Roughly in value order; all fit the existing "folder-based library, tags/art/lyr
 7. **Embedded lyrics round-trip** — implement "Copy tags → .lrc" (Q10) and a sync-quality check (offset drift detection between SYLT/LRC and duration).
 8. **ReplayGain/loudness analysis** — ffmpeg `loudnorm`/`replaygain` filters are already a dependency; compute and offer to store `REPLAYGAIN_*` tags.
 9. **Multi-disc awareness** — detect `CD1/CD2` subfolders, auto-fill `discnumber`, keep per-disc track numbering (relates to B12).
-10. **Custom sources UI** — a small manager for `custom_sources` (LRCLib instances, image templates) instead of hand-editing comma lists (Q9).
+10. **Custom sources UI** — done (see §7): the Settings window is now a source manager; this item is kept for history.
 11. **Drag-and-drop art** — drop an image onto an album card to set its cover (the `art:writeFile` IPC already supports it).
 12. **Playlist export** — M3U8 export per album/artist/selection.
 13. **Keyboard navigation** — the tree/album grid is mouse-only; arrows + Enter would cost little.
@@ -127,6 +127,7 @@ Roughly in value order; all fit the existing "folder-based library, tags/art/lyr
 - **Fixed (this pass, 2026-11-26)**: the remux flow now verifies before it touches anything. Remuxes write as sidecar copies with the content comparison surfaced (`verified: decoded-md5` when both sides' decoded MD5s matched, `decode-only` otherwise, plus source/target sizes); the FLAC window shows a review panel per file and only then offers **Replace originals with remuxes** — `adoptRemux` swaps each verified copy into the original's own name, staging the original as `*.container-backup` (reversible, rolls back on failure) — or **Discard remuxed copies** (`discardRemux`, which refuses to touch the original). After adopting, the results tree, filter chips, summary line and toolbar verdict refresh from fresh probes without a rescan. New channels `remux:adopt`/`remux:discard` follow the worker-bridge pattern. Covered by [test/remux.test.js](../test/remux.test.js) and a bridge test in [test/backend-worker.test.js](../test/backend-worker.test.js); BACKEND.md §10 updated.
 - **Fixed (this pass, 2026-11-26)**: repository cleanup — the root-level docs moved into `docs/` (ARCHITECTURE.md, BACKEND.md, SPECTRAL_RESEARCH.md, this file; README.md and AGENTS.md stay in root by convention), CASE_STUDY.md merged into SPECTRAL_RESEARCH.md §0 as the narrative opening (its port-errata blockquote deduplicated into a pointer to §11), and every cross-reference updated (README/AGENTS links, intra-doc links, `../` prefixes for repo-relative links). README's test count refreshed to the actual 87. No code changed.
 - **Changed (this pass, 2026-11-26, owner request)**: adopting remuxes no longer leaves `*.container-backup` files by default. The review panel's **Replace originals with remuxes** now passes the new `remux_keep_backup` setting (default **false** — the user has already reviewed and accepted the verified swap, so the replaced original is deleted once the rename succeeds; the rename staging still makes the swap itself atomic and reversible on failure). A "Keep remux backups" checkbox in Settings restores the old preserve-as-backup behaviour. The backend `adoptRemux` contract is unchanged (its `keepBackup` option already existed; the CLI keeps its `--no-backup` default of keeping backups). Confirm/status/review-panel texts follow the setting. Covered by a new ffmpeg-gated test in [test/remux.test.js](../test/remux.test.js); 88/88 tests pass.
+- **Fixed (this pass, 2026-11-26)**: **Q9** — the Settings window is now a source manager instead of raw comma-separated id lists. Each category (lyrics / album art / artist art) renders as an ordered checkbox list with human labels and ↑/↓ reorder buttons; disabled sources stay visible below the enabled order. A custom-sources section creates and removes `custom_sources` entries (LRCLib-compatible instances and image URL templates) with name + URL validation (`http(s)` only), auto-enabling them in the matching lists (image templates join both art lists). New read-only `sources:catalog` channel (`sources.catalog()`: built-ins with labels, custom entries, creatable types) follows the worker-bridge pattern with no trust rule (takes no paths). Save still commits through `settings:merge` and refuses to disable every source in a category (an empty list silently falls back to all defaults). Covered by two new tests in [test/followups.test.js](../test/followups.test.js); 90/90 tests pass. BACKEND.md §5 updated (`catalog()` contract, "Settings UI out of scope" note replaced).
 
 ## 8. For the next agent (updated 2026-11-26)
 
@@ -135,8 +136,9 @@ fixed (B1–B11, S1–S9, Q1–Q3, Q8, A1–A6 plus the later spectral wall-sign
 the §5.1 MusicBrainz album-metadata fetch is implemented; the FLAC Check
 window has since gained a background-run/progress/annotated-spectrogram
 overhaul with collapsible artist/album results, MP4-FLAC probing fixes
-(§7 above), and the verify-then-adopt remux review flow (§7 above);
-**88/88 tests pass**; `npm audit` clean; the corpus harness
+(§7 above), the verify-then-adopt remux review flow (§7 above) and the
+Settings source manager (Q9, §7 above);
+**90/90 tests pass**; `npm audit` clean; the corpus harness
 (`node dev/spectral-validation/verify.js`) is green. What remains, in
 suggested order:
 

@@ -208,6 +208,8 @@ handleWorker('art:validate');
 handleWorker('sources:ids');
 handleWorker('sources:resolve');
 handleWorker('sources:label');
+// No trust rule: the catalog is read-only and takes no paths (Q9 UI).
+handleWorker('sources:catalog');
 
 handleWorker('mb:albumMeta');
 

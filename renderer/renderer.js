@@ -981,25 +981,181 @@ async function openRestore() {
 }
 
 // ---------- settings ----------
+// Source manager (Q9): each fetch category is an ordered checkbox list
+// with human labels (no more hand-typed internal ids), and custom sources
+// (LRCLib instances, image URL templates) are created here instead of by
+// editing settings.json. Everything commits through settings:merge.
+const SETTINGS_CATS = [
+  ['lyrics_sources', 'Lyrics sources'],
+  ['album_art_sources', 'Album art sources'],
+  ['artist_art_sources', 'Artist art sources'],
+];
+function slugForSource(name, taken) {
+  const base = String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'source';
+  let id = base, n = 2;
+  while (taken.has(id)) id = `${base}-${n++}`;
+  return id;
+}
 async function openSettings() {
-  const s = await api('settings:get');
+  const [s, cat] = await Promise.all([api('settings:get'), api('sources:catalog').catch(() => null)]);
+  const types = (cat && cat.types) || {};
+  const builtin = (cat && cat.builtin) || {};
+  const typeLabel = (t) => (types[t] && types[t].label) || t;
+  const BUILTIN_LABELS = {};
+  for (const k of Object.keys(builtin)) for (const b of builtin[k]) BUILTIN_LABELS[b.id] = b.label;
+  // Editable model: per-category rows {id, on} (enabled first, in try
+  // order) plus the custom-source list.
+  const model = {
+    custom: ((cat && cat.custom) || []).map(c => ({ ...c })),
+    lists: {},
+  };
+  const customById = (sid) => model.custom.find(c => 'custom:' + c.id === sid) || null;
+  const labelFor = (sid) => {
+    if (BUILTIN_LABELS[sid]) return BUILTIN_LABELS[sid];
+    const c = customById(sid);
+    return c ? `${c.name || typeLabel(c.type)} — ${typeLabel(c.type)}` : sid;
+  };
+  // A custom type fits its own category; image templates fit both art lists.
+  const fitsCat = (ctype, key) => {
+    const t = types[ctype];
+    if (!t) return false;
+    if (t.category === key) return true;
+    return t.category === 'image' && (key === 'album_art_sources' || key === 'artist_art_sources');
+  };
+  for (const [key] of SETTINGS_CATS) {
+    const saved = Array.isArray(s[key]) && s[key].length ? s[key] : (builtin[key] || []).map(b => b.id);
+    const enabled = saved.filter(sid => BUILTIN_LABELS[sid] || (customById(sid) && fitsCat(customById(sid).type, key)));
+    const rows = enabled.map(sid => ({ id: sid, on: true }));
+    const seen = new Set(enabled);
+    for (const b of (builtin[key] || [])) if (!seen.has(b.id)) { rows.push({ id: b.id, on: false }); seen.add(b.id); }
+    for (const c of model.custom) {
+      const sid = 'custom:' + c.id;
+      if (fitsCat(c.type, key) && !seen.has(sid)) rows.push({ id: sid, on: false });
+    }
+    model.lists[key] = rows;
+  }
+
   const m = modal(`<h3>Settings</h3>
-    <label>Lyrics order (comma-separated ids)</label><input id="s-lyr" style="width:100%" value="${esc((s.lyrics_sources || ['lrclib', 'genius']).join(','))}">
-    <label>Album art order</label><input id="s-alb" style="width:100%" value="${esc((s.album_art_sources || ['musicbrainz', 'itunes', 'lastfm', 'bandcamp']).join(','))}">
-    <label>Artist art order</label><input id="s-art" style="width:100%" value="${esc((s.artist_art_sources || ['wikipedia', 'bandcamp', 'itunes', 'deezer', 'lastfm']).join(','))}">
-    <label><input id="s-choose" type="checkbox" ${s.choose_mode ? 'checked' : ''}> Choose mode (pick per source)</label>
-    <label><input id="s-remux-backup" type="checkbox" ${s.remux_keep_backup ? 'checked' : ''}> Keep remux backups (preserve originals replaced by remuxes as *.container-backup)</label>
-    <div class="row"><button id="m-ok" class="primary">Save</button><button id="m-cancel">Cancel</button></div>`);
+    <div id="s-lists"></div>
+    <h4 class="s-head">Custom sources</h4>
+    <div id="s-custom"></div>
+    <div id="s-addform">
+      <select id="s-ctype">${Object.entries(types).map(([t, d]) => `<option value="${esc(t)}">${esc(d.label)}</option>`).join('')}</select>
+      <input id="s-cname" placeholder="Name (shown in results)">
+      <input id="s-curl" placeholder="https://…">
+      <button id="s-cadd" class="btn">Add</button>
+    </div>
+    <div class="muted" id="s-chint"></div>
+    <h4 class="s-head">Behaviour</h4>
+    <label class="s-check"><input id="s-choose" type="checkbox" ${s.choose_mode ? 'checked' : ''}> Choose mode (pick art per source instead of taking the first hit)</label>
+    <label class="s-check"><input id="s-remux-backup" type="checkbox" ${s.remux_keep_backup ? 'checked' : ''}> Keep remux backups (preserve originals replaced by remuxes as *.container-backup)</label>
+    <div class="row"><button id="m-ok" class="primary">Save</button><button id="m-cancel">Cancel</button><span id="s-err" class="muted"></span></div>`);
+  const err = m.querySelector('#s-err');
+
+  const renderLists = () => {
+    m.querySelector('#s-lists').innerHTML = SETTINGS_CATS.map(([key, title]) => {
+      const on = model.lists[key].filter(r => r.on);
+      const off = model.lists[key].filter(r => !r.on);
+      const rowHtml = (r, i) => `
+        <div class="src-row${r.on ? '' : ' off'}">
+          <input type="checkbox" data-cat="${esc(key)}" data-id="${esc(r.id)}" ${r.on ? 'checked' : ''}>
+          <span class="src-name" title="${esc(r.id)}">${esc(labelFor(r.id))}</span>
+          ${r.on ? `<span class="src-ord"><button class="btn mini" data-up="${i}"${i === 0 ? ' disabled' : ''}>↑</button><button class="btn mini" data-down="${i}"${i === on.length - 1 ? ' disabled' : ''}>↓</button></span>` : ''}
+        </div>`;
+      return `<div data-cat="${esc(key)}"><h4 class="s-head">${esc(title)} <span class="muted">— tried in this order</span></h4>
+        <div class="src-list">${on.map(rowHtml).join('')}${off.map(r => rowHtml(r, -1)).join('')}</div></div>`;
+    }).join('');
+  };
+  const renderCustom = () => {
+    const el = m.querySelector('#s-custom');
+    el.innerHTML = model.custom.length
+      ? `<div class="src-list">${model.custom.map(c => {
+          const field = (types[c.type] || {}).url_field;
+          return `<div class="src-row">
+            <span class="src-name" title="custom:${esc(c.id)}">${esc(c.name || typeLabel(c.type))}</span>
+            <span class="chip">${esc(typeLabel(c.type))}</span>
+            <code class="ellipsis" title="${esc(c[field] || '')}">${esc(c[field] || '')}</code>
+            <button class="btn danger-ghost mini" data-del="${esc(c.id)}">Remove</button>
+          </div>`;
+        }).join('')}</div>`
+      : '<div class="muted">(none — add an LRCLib-compatible instance or an image URL template below)</div>';
+  };
+  renderLists();
+  renderCustom();
+
+  const listsEl = m.querySelector('#s-lists');
+  listsEl.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-up], button[data-down]');
+    if (!btn) return;
+    const key = btn.closest('[data-cat]').dataset.cat;
+    const on = model.lists[key].filter(r => r.on);
+    const i = Number(btn.dataset.up != null ? btn.dataset.up : btn.dataset.down);
+    const j = btn.dataset.up != null ? i - 1 : i + 1;
+    if (j < 0 || j >= on.length) return;
+    [on[i], on[j]] = [on[j], on[i]];
+    model.lists[key] = [...on, ...model.lists[key].filter(r => !r.on)];
+    renderLists();
+  });
+  listsEl.addEventListener('change', (e) => {
+    const cb = e.target.closest('input[type="checkbox"]');
+    if (!cb) return;
+    const row = model.lists[cb.dataset.cat].find(r => r.id === cb.dataset.id);
+    if (!row) return;
+    row.on = cb.checked; // enabling appends at the end of the order
+    model.lists[cb.dataset.cat] = [...model.lists[cb.dataset.cat].filter(r => r.on), ...model.lists[cb.dataset.cat].filter(r => !r.on)];
+    renderLists();
+  });
+  m.querySelector('#s-custom').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-del]');
+    if (!btn) return;
+    model.custom = model.custom.filter(c => c.id !== btn.dataset.del);
+    for (const [key] of SETTINGS_CATS) model.lists[key] = model.lists[key].filter(r => r.id !== 'custom:' + btn.dataset.del);
+    renderLists(); renderCustom();
+  });
+
+  const typeSel = m.querySelector('#s-ctype');
+  const urlInput = m.querySelector('#s-curl');
+  const syncAddForm = () => {
+    const d = types[typeSel.value] || {};
+    urlInput.placeholder = d.url_label || 'https://…';
+    m.querySelector('#s-chint').textContent = d.category === 'image'
+      ? 'Image templates use {artist} and {album} placeholders (URL-encoded); the new source joins both art lists.'
+      : 'LRCLib-compatible instances are queried like the built-in LRCLib; the new source joins the lyrics list.';
+  };
+  typeSel.onchange = syncAddForm;
+  syncAddForm();
+  m.querySelector('#s-cadd').onclick = () => {
+    err.textContent = '';
+    const type = typeSel.value;
+    const d = types[type] || {};
+    const name = m.querySelector('#s-cname').value.trim();
+    const url = urlInput.value.trim();
+    if (!name) { err.textContent = 'give the source a name'; return; }
+    if (!/^https?:\/\//i.test(url)) { err.textContent = `${d.url_label || 'the URL'} must start with http:// or https://`; return; }
+    const id = slugForSource(name, new Set(model.custom.map(c => c.id)));
+    model.custom.push(d.url_field ? { id, type, name, [d.url_field]: url } : { id, type, name });
+    for (const [key] of SETTINGS_CATS) {
+      if (fitsCat(type, key) && !model.lists[key].some(r => r.id === 'custom:' + id)) model.lists[key].push({ id: 'custom:' + id, on: true });
+    }
+    m.querySelector('#s-cname').value = '';
+    urlInput.value = '';
+    renderLists(); renderCustom();
+  };
+
   m.querySelector('#m-cancel').onclick = closeModal;
   m.querySelector('#m-ok').onclick = async () => {
-    const split = (v) => v.split(',').map(x => x.trim()).filter(Boolean);
+    err.textContent = '';
     const patch = {
-      lyrics_sources: split(m.querySelector('#s-lyr').value),
-      album_art_sources: split(m.querySelector('#s-alb').value),
-      artist_art_sources: split(m.querySelector('#s-art').value),
+      custom_sources: model.custom,
       choose_mode: m.querySelector('#s-choose').checked,
       remux_keep_backup: m.querySelector('#s-remux-backup').checked,
     };
+    for (const [key, title] of SETTINGS_CATS) {
+      const ids = model.lists[key].filter(r => r.on).map(r => r.id);
+      // an empty list would silently fall back to all defaults — refuse
+      if (!ids.length) { err.textContent = `keep at least one ${title.toLowerCase().replace(/ sources$/, ' source')} enabled`; return; }
+      patch[key] = ids;
+    }
     try { state.settings = await api('settings:merge', patch); } catch {}
     closeModal(); status('Settings saved.');
   };

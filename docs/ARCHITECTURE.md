@@ -82,7 +82,7 @@ All channels return the same envelope: `{ok: true, result}` or
 | `src/backend/lyrics.js` | 308 | `.lrc` sidecars, LRCLib/Genius chain, instrumental DB |
 | `src/backend/art.js` | 521 | Art sources, download/validate, extract/embed (mkdtemp for ffmpeg) |
 | `src/backend/mb.js` | 71 | MusicBrainz release search/lookup mapped to the tag vocabulary |
-| `src/backend/sources.js` | 92 | Source registry; user order + custom sources from settings |
+| `src/backend/sources.js` | 108 | Source registry; user order + custom sources from settings; `catalog()` feeds the Settings source manager |
 | `src/backend/repair.js` | 174 | ID3 TXXX/APIC repair on the splicer |
 | `src/backend/flaccheck.js` | 1045 | Container/codec identification, verification, spectral heuristic, spectrogram |
 | `src/backend/calibrate.js` | ~300 | Learns the spectral decision thresholds from a labeled corpus or from user corrections on guessed files (grid search + leave-one-out) |
@@ -214,7 +214,8 @@ worth knowing:
 - **New art/lyrics source**: add `(id, label)` to the source list in
   `sources.js`, then a `spec.type` branch in `art.js` candidates or
   `lyrics.fetchLyricsText`. Custom LRCLib instances and URL templates need
-  no code change (settings `custom_sources`).
+  no code change (settings `custom_sources`, created in the Settings
+  source manager over `sources:catalog`).
 - **New IPC channel**: add the handler in `src/backend-worker.js` (or
   `main.js` if it needs Electron), the name to `preload.js`'s allowlist,
   and — if it touches files — a trust rule in `main.js`'s `prepare` hook.

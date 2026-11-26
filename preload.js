@@ -9,7 +9,7 @@ const channels = [
   'lyrics:markInstr', 'lyrics:unmarkInstr', 'lyrics:isInstr',
   'art:fetchAlbum', 'art:fetchArtist', 'art:albumChoices', 'art:artistChoices',
   'art:writeFile', 'art:extract', 'art:embed', 'art:validate',
-  'sources:ids', 'sources:resolve', 'sources:label',
+  'sources:ids', 'sources:resolve', 'sources:label', 'sources:catalog',
   'mb:albumMeta',
   'settings:get', 'settings:merge',
   'repair:scanFile', 'repair:repairFile', 'repair:repairPaths',

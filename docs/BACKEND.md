@@ -741,10 +741,16 @@ Behaviour:
   Unknown ids (neither built-in nor `custom:`-resolvable) are skipped. No
   category filtering is applied to custom types — downstream modules ignore
   types they do not handle.
-- Settings UI (out of scope) edits order/disable plus custom
-  `{id, type, name, base_url|template}` plus `choose_mode` boolean. Last.fm is
-  only queried when a `LASTFM_API_KEY` environment variable is present and
-  non-blank (checked in the art module).
+- `catalog()` → `{builtin: {<category>: [{id, label}]}, custom:
+  [custom objects], types: CUSTOM_TYPES}` — one read-only call feeding the
+  Settings source manager (Q9): built-in ids with human labels in default
+  order, the saved custom sources (malformed entries dropped, objects
+  copied), and the creatable custom types. The Settings UI edits
+  order/disable plus custom `{id, type, name, base_url|template}` plus
+  `choose_mode`; it refuses to disable every source in a category (an
+  empty list would fall back to the defaults) and only accepts `http(s)`
+  URLs. Last.fm is only queried when a `LASTFM_API_KEY` environment
+  variable is present and non-blank (checked in the art module).
 
 ---
 

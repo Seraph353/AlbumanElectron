@@ -61,6 +61,32 @@ describe('mergeSettings (B11)', () => {
   });
 });
 
+describe('sources catalog (Q9 settings UI)', () => {
+  it('exposes built-ins, custom types and the saved custom sources', () => {
+    b.util.saveSettings({
+      lyrics_sources: ['custom:mine', 'lrclib'],
+      custom_sources: [{ id: 'mine', type: 'lyrics_lrclib', name: 'My LRCLib', base_url: 'https://lrclib.example.net' }],
+    });
+    const cat = b.sources.catalog();
+    assert.deepStrictEqual(cat.builtin.lyrics_sources, [
+      { id: 'lrclib', label: 'LRCLib (synced + text)' },
+      { id: 'genius', label: 'Genius (scraped lyrics)' },
+    ]);
+    assert.strictEqual(cat.types.lyrics_lrclib.url_field, 'base_url');
+    assert.strictEqual(cat.types.image_template.url_field, 'template');
+    assert.deepStrictEqual(cat.custom, [{ id: 'mine', type: 'lyrics_lrclib', name: 'My LRCLib', base_url: 'https://lrclib.example.net' }]);
+    // the catalog mirrors what resolveSources will actually walk
+    const specs = b.sources.resolveSources('lyrics_sources');
+    assert.deepStrictEqual(specs[0], { id: 'custom:mine', type: 'lyrics_lrclib', name: 'My LRCLib', base_url: 'https://lrclib.example.net' });
+    assert.deepStrictEqual(specs[1], { id: 'lrclib', type: 'lrclib' });
+  });
+
+  it('drops malformed custom entries from the catalog', () => {
+    b.util.saveSettings({ custom_sources: [{ type: 'lyrics_lrclib' }, 'junk', null] });
+    assert.deepStrictEqual(b.sources.catalog().custom, []);
+  });
+});
+
 describe('mapRelease (MusicBrainz §5.1)', () => {
   const fixture = {
     id: 'rel-1',

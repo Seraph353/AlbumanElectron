@@ -62,6 +62,7 @@ const handlers = {
   'sources:ids': (cat) => backend.sources.sourceIds(cat),
   'sources:resolve': (cat) => backend.sources.resolveSources(cat),
   'sources:label': (id) => backend.sources.labelFor(id),
+  'sources:catalog': () => backend.sources.catalog(),
 
   'mb:albumMeta': (artist, album) => backend.mb.fetchAlbumMetadata(artist, album),
 
