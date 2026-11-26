@@ -72,8 +72,7 @@ describe('backend worker bridge', () => {
     assert.strictEqual(c, true);
   });
 
-  it('streams checkPaths progress ahead of the final reply', async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'albuman-wflac-'));
+  it('streams checkPaths progress ahead of the final reply', async () => {    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'albuman-wflac-'));
     fs.mkdirSync(path.join(root, 'Artist', 'Album'), { recursive: true });
     fs.writeFileSync(path.join(root, 'Artist', 'Album', '01.flac'), 'junk');
     fs.writeFileSync(path.join(root, 'Artist', 'Album', '02.flac'), 'junk');
@@ -97,5 +96,19 @@ describe('backend worker bridge', () => {
     assert.strictEqual(progress[0].total, 2);
     assert.ok(progress[0].path.endsWith('01.flac'));
     assert.ok('is_lossy' in progress[0] && 'needs_remux' in progress[0], 'flags for the results filters');
+  });
+
+  it('discards a declined remux copy through the bridge', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'albuman-wdiscard-'));
+    const orig = path.join(dir, 'orig.flac');
+    const cand = path.join(dir, 'orig.remuxed.flac');
+    fs.writeFileSync(orig, 'x');
+    fs.writeFileSync(cand, 'y');
+    const res = await call('remux:discard', orig, cand);
+    assert.strictEqual(res.ok, true);
+    assert.ok(!fs.existsSync(cand), 'the copy must be gone');
+    assert.ok(fs.existsSync(orig), 'the original must survive');
+    const refused = await call('remux:discard', orig, orig);
+    assert.strictEqual(refused.ok, false, 'the bridge must refuse to discard the original');
   });
 });

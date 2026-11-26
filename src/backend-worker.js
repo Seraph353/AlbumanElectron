@@ -93,6 +93,8 @@ const handlers = {
 
   'remux:plan': (p, opts) => backend.remux.planRemux(p, opts),
   'remux:run': (plan, opts) => backend.remux.runRemux(plan, opts),
+  'remux:adopt': (source, candidate, opts) => backend.remux.adoptRemux(source, candidate, opts),
+  'remux:discard': (source, candidate) => backend.remux.discardRemux(source, candidate),
 
   'changes:draft': (logPath, libRoot) => backend.changes.draftChanges(logPath, libRoot),
   'changes:append': (logPath, draft) => backend.changes.appendDraft(logPath, draft),

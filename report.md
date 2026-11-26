@@ -124,13 +124,17 @@ Roughly in value order; all fit the existing "folder-based library, tags/art/lyr
 - **Fixed (this pass, 2026-11-25, later the same day)**: **Q8** — the scan cache is now one file per library root (`library_cache-<sha1(root)>.json`) instead of a single global `library_cache.json`, so each root's cache survives restarts *and* root switches (previously opening another root discarded the first's cache). A legacy single-file cache is still honoured when it matches the root and is removed once that root's per-root file is saved; a legacy cache belonging to a different root is never migrated away. Covered by three new tests in [test/incremental.test.js](test/incremental.test.js). Note the cache was already persisted between starts before this change — `loadRoot` tries `library:loadCache` first and only rescans on a signature mismatch; Q8 closed the root-switching gap.
 - **Residual, accepted**: `tags:*`, `art:extract`/`art:embed`, `flaccheck:*`, `remux:*` channels still accept arbitrary paths by design (they are the app's core function and only ever receive model paths from the renderer).
 - **Fixed (this pass, 2026-11-26)**: MP4-FLAC probing bugs, found via a real DASH-packaged file (`iso8/mp41 dash` brand): the dfLa config-box span was recorded 4 bytes past its documented start, so a perfectly valid STREAMINFO was misread as "block type 16" and reported as `header_invalid` ("truncated or damaged"); the 16.16 sample-rate decode used a signed shift, so every common rate read negative (48000 → −17536, and total_samples went negative with it); `needs_remux` was assigned *after* `judge()`, leaving the `flac_not_native`/`flac_in_other_container` findings dead — FLAC-in-MP4 fell through to the misleading `extension_mismatch` "rename it to .flac" advice; and a zero-payload `free` box aborted the whole box walk, so MP4s with an end-of-file moov (ffmpeg's default layout) parsed as unknown codec. DASH packaging can also leave mdhd empty — a sane STREAMINFO duration now stands in. Covered by three ffmpeg-gated regression tests in [test/flaccheck-spectral.test.js](test/flaccheck-spectral.test.js).
+- **Fixed (this pass, 2026-11-26)**: the remux flow now verifies before it touches anything. Remuxes write as sidecar copies with the content comparison surfaced (`verified: decoded-md5` when both sides' decoded MD5s matched, `decode-only` otherwise, plus source/target sizes); the FLAC window shows a review panel per file and only then offers **Replace originals with remuxes** — `adoptRemux` swaps each verified copy into the original's own name, staging the original as `*.container-backup` (reversible, rolls back on failure) — or **Discard remuxed copies** (`discardRemux`, which refuses to touch the original). After adopting, the results tree, filter chips, summary line and toolbar verdict refresh from fresh probes without a rescan. New channels `remux:adopt`/`remux:discard` follow the worker-bridge pattern. Covered by [test/remux.test.js](test/remux.test.js) and a bridge test in [test/backend-worker.test.js](test/backend-worker.test.js); BACKEND.md §10 updated.
 
-## 8. For the next agent (updated 2026-11-25)
+## 8. For the next agent (updated 2026-11-26)
 
 State of the tree at this writing: all findings from §1–§4 that mattered are
 fixed (B1–B11, S1–S9, Q1–Q3, Q8, A1–A6 plus the later spectral wall-sign fix);
-the §5.1 MusicBrainz album-metadata fetch is implemented; **61/61 tests
-pass**; `npm audit` clean; the corpus harness
+the §5.1 MusicBrainz album-metadata fetch is implemented; the FLAC Check
+window has since gained a background-run/progress/annotated-spectrogram
+overhaul with collapsible artist/album results, MP4-FLAC probing fixes
+(§7 above), and the verify-then-adopt remux review flow (§7 above);
+**80/80 tests pass**; `npm audit` clean; the corpus harness
 (`node dev/spectral-validation/verify.js`) is green. What remains, in
 suggested order:
 

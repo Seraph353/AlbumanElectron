@@ -206,6 +206,24 @@ body {
 .f-row .what { color: var(--muted); }
 .f-empty { padding: 10px 12px; color: var(--muted); font-size: 12px; }
 
+/* ---- FLAC window: remux review panel ---- */
+#f-remux-view {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 10px; padding: 12px 14px; margin-bottom: 8px;
+}
+#f-remux-view[hidden] { display: none; }
+#f-remux-view h4 { margin: 0 0 8px; }
+#f-remux-view .row { margin-top: 10px; }
+.f-remux-list { list-style: none; margin: 0 0 4px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.f-remux-list li { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: #161616; font-size: 12px; }
+.f-remux-head { display: flex; align-items: center; gap: 8px; }
+.f-remux-head b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.f-remux-head .chip { flex: none; }
+.f-verify { display: block; margin-top: 3px; font-weight: 600; }
+.f-verify.ok { color: #7fe3a5; }
+.f-verify.warn { color: #ffd76e; }
+.f-verify.bad { color: #ff9a9e; }
+
 /* ---- tabs (music-service pills) ---- */
 #tabs { display: flex; gap: 8px; padding: 14px 20px 4px; background: transparent; align-items: center; }
 .tabbtn {

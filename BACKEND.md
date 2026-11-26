@@ -1637,14 +1637,19 @@ audio.
   `replaced=true`. Else: if the target appeared during the run and `overwrite`
   is false, delete temp and
   `<name> appeared while remuxing; left it alone`; else atomically rename
-  temp → target, `wrote <name>`, `ok=true`.
-- `_verify_result(source, candidate, bit_depth)`: `flac -t` on the candidate
-  must pass or return `the remuxed file does not decode: <detail>`. When depth
-  is known, compare decoded-audio MD5s (§9.3) of both sides: both present and
-  unequal → `the remuxed audio is not identical to the source (<new> !=
-  <old>); nothing was changed`; neither computable →
-  `could not verify that the audio is unchanged; nothing was changed`;
-  otherwise (one side missing) pass. Any problem deletes the temp.
+  temp → target, `wrote <name> — <verify message>`, `ok=true`. The result
+  also carries `verified` (`decoded-md5` when both sides' decoded MD5s were
+  compared and matched; `decode-only` when only `flac -t` could run),
+  `verify_message` (the human-readable verification note) and `source_size`.
+- `_verify_result(source, candidate, bit_depth)` → `{ok, message, method}`:
+  `flac -t` on the candidate must pass or return `the remuxed file does not
+  decode: <detail>`. When depth is known, compare decoded-audio MD5s (§9.3)
+  of both sides: both present and unequal → `the remuxed audio is not
+  identical to the source (<new> != <old>); nothing was changed`; neither
+  computable → `could not verify that the audio is unchanged; nothing was
+  changed`; both present and equal → method `decoded-md5`, message `the
+  decoded audio is bit-identical to the source`; otherwise (one side
+  missing) pass with method `decode-only`. Any problem deletes the temp.
 - `_copy_metadata(report, candidate)`: delete container-only keys via a FLAC
   tag open (ignore open/save errors with log). If the candidate has no
   pictures and a report exists, read the source’s pictures using the backend
@@ -1656,6 +1661,24 @@ audio.
   ignore errors with a debug log.
 - `remux_path(...)` = plan + run in one call. CLIs show the plan first
   (targets/skips/reasons), then re-probe affected rows.
+- `adopt_remux(source, candidate, keep_backup=true)` →
+  `{ok, message, backup_or_null, replaced}`: the review-and-adopt step —
+  swap an already-remuxed (remux-time-verified) copy into the original's
+  name; nothing is re-encoded. Refuse when the candidate is the source
+  itself (`the remux is the source itself; nothing to adopt`) or no longer
+  exists (`<name> no longer exists; nothing was changed`); `flac -t` the
+  candidate first and refuse on a proven decode failure
+  (`the remuxed file does not decode: <detail>; nothing was changed`).
+  Rename source → `<name>.container-backup` (always, as staging, so the swap
+  stays reversible), candidate → source; on failure roll the backup back and
+  `could not replace <name>: <error>`; copy permission bits from the backup;
+  drop the backup when `keep_backup` is false. Success →
+  `<name> is now the remuxed native FLAC[ (original kept as <backup-name>)]`,
+  `replaced=true`.
+- `discard_remux(source, candidate)` → `{ok, message}`: delete a remux copy
+  the user declined to adopt; refuse when the candidate is the source itself
+  (`refusing to discard the original file`) or no longer exists
+  (`<name> no longer exists`); success → `removed <name>`.
 
 ---
 

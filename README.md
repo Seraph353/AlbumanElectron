@@ -39,7 +39,11 @@ behavioural spec it implements is [BACKEND.md](BACKEND.md).
   does not look like a fake. Results are grouped collapsibly by artist
   and album (following the `<Artist>/<Album>/` layout), with status
   filter chips (issues / bad / lossy / needs remux), a file-name search,
-  and collapse-all/expand-all for navigating large libraries.
+  and collapse-all/expand-all for navigating large libraries. Remuxing
+  writes verified native-FLAC copies beside the originals and shows a
+  review panel (sizes, decoded-MD5 comparison against the source); only
+  then can you replace the originals under their own names — the old
+  files are preserved as `*.container-backup` — or discard the copies.
   The detector ships with tuned defaults and can also be **trained**:
   present your own labeled fakes/genuine files in the app
   ("Train detector…") and it learns the thresholds that separate them —

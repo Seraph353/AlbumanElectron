@@ -1266,6 +1266,112 @@ async function runFlacCheck(dir, verify, deep) {
   renderFlacResults();
 }
 
+// ---------- remux review: verify, then adopt or discard ----------
+const flacRemux = { rows: [], running: false };
+
+function fmtBytes(n) {
+  if (!Number.isFinite(n) || n <= 0) return '?';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let v = n, i = 0;
+  while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+  return `${i === 0 || v >= 100 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
+}
+function renderFlacRemuxView(progressNote) {
+  if (!flacModal || !flacModal.isConnected) return;
+  const view = flacModal.querySelector('#f-remux-view');
+  if (!view) return;
+  const rows = flacRemux.rows;
+  if (!rows.length && !progressNote) { view.hidden = true; view.innerHTML = ''; return; }
+  view.hidden = false;
+  const chip = (r) => {
+    if (r.adopted === true) return '<span class="chip f-chip-info">replaced</span>';
+    if (r.adopted === false) return '<span class="chip f-chip-error">not replaced</span>';
+    if (r.discarded) return '<span class="chip">discarded</span>';
+    return r.ok ? '<span class="chip">remuxed</span>' : '<span class="chip f-chip-error">failed</span>';
+  };
+  const verifyLine = (r) => {
+    if (!r.ok) return `<span class="f-verify bad">${esc(r.note || 'remux failed')}</span>`;
+    if (r.verified === 'decoded-md5') {
+      return '<span class="f-verify ok">audio verified — decoded MD5s match, bit-identical to the source</span>';
+    }
+    return `<span class="f-verify warn">${esc(r.verify_message || 'decodes cleanly (decoded-MD5 comparison unavailable)')}</span>`;
+  };
+  let html = `<h4>Remux review <span class="muted">(${rows.filter(r => r.ok).length} of ${rows.length} remuxed)</span></h4>`;
+  if (progressNote) html += `<div class="muted">${esc(progressNote)}</div>`;
+  html += '<ul class="f-remux-list">' + rows.map(r => `
+    <li>
+      <div class="f-remux-head"><b title="${esc(r.source)}">${esc(r.name)}</b>${chip(r)}</div>
+      <div class="muted">${fmtBytes(r.source_size)} → ${fmtBytes(r.target_size)}${r.target ? ` · ${esc(r.target)}` : ''}</div>
+      ${verifyLine(r)}
+      ${r.adopted === true ? '<span class="f-verify ok">the original is kept beside it as *.container-backup</span>' : ''}
+      ${r.adopted === false ? `<span class="f-verify bad">${esc(r.note)}</span>` : ''}
+    </li>`).join('') + '</ul>';
+  const pending = rows.filter(r => r.ok && r.adopted === null && !r.discarded);
+  if (pending.length) {
+    html += `<div class="row">
+      <button id="f-adopt" class="btn primary">Replace originals with remuxes</button>
+      <button id="f-discard" class="btn ghost">Discard remuxed copies</button>
+    </div>
+    <div class="muted">Replacing keeps each original file name; the old file is kept as &lt;name&gt;.container-backup.</div>`;
+  }
+  view.innerHTML = html;
+  const adopt = view.querySelector('#f-adopt');
+  if (adopt) adopt.onclick = runFlacAdopt;
+  const discard = view.querySelector('#f-discard');
+  if (discard) discard.onclick = runFlacDiscard;
+}
+async function runFlacAdopt() {
+  const rows = flacRemux.rows.filter(r => r.ok && r.adopted === null && !r.discarded);
+  if (!rows.length) return;
+  if (!confirm(`Replace ${rows.length} original file(s) with their verified remuxes? Each original keeps its name and is preserved as <name>.container-backup.`)) return;
+  const adopted = [];
+  for (const r of rows) {
+    renderFlacRemuxView(`Replacing ${r.name}…`);
+    const res = await api('remux:adopt', r.source, r.target, {}).catch(e => ({ ok: false, message: String((e && e.message) || e) }));
+    r.adopted = !!(res && res.ok);
+    r.note = (res && res.message) || '';
+    if (r.adopted) adopted.push(r);
+    renderFlacRemuxView();
+  }
+  if (adopted.length) await refreshFlacAfterRemux(adopted);
+  status(`FLAC remux: ${adopted.length} file(s) replaced with native FLAC — originals kept as *.container-backup.`);
+}
+async function runFlacDiscard() {
+  const rows = flacRemux.rows.filter(r => r.ok && r.adopted === null && !r.discarded);
+  if (!rows.length) return;
+  if (!confirm(`Delete the ${rows.length} remuxed cop${rows.length === 1 ? 'y' : 'ies'}? The originals are not touched.`)) return;
+  for (const r of rows) {
+    const res = await api('remux:discard', r.source, r.target).catch(e => ({ ok: false, message: String((e && e.message) || e) }));
+    r.discarded = !!(res && res.ok);
+    if (!r.discarded) r.note = (res && res.message) || 'could not discard';
+    renderFlacRemuxView();
+  }
+}
+// Re-probe replaced files so the results tree reflects the new native FLACs.
+async function refreshFlacAfterRemux(replaced) {
+  for (const r of replaced) {
+    try {
+      const fresh = await api('flaccheck:probe', r.source, {});
+      const i = flacCheck.reports.findIndex(x => String(x.path) === String(r.source));
+      if (i >= 0) flacCheck.reports[i] = fresh;
+    } catch {}
+  }
+  flacTallyReset();
+  for (const r of flacCheck.reports) flacTallyAdd(r);
+  if (flacCheck.summary) {
+    const count = (fn) => flacCheck.reports.filter(fn).length;
+    flacCheck.summary = {
+      ...flacCheck.summary,
+      bad: count(r => r.status === 'error'),
+      suspect: count(r => r.status === 'warning'),
+      lossy: count(r => r.is_lossy),
+      need_remux: count(r => r.needs_remux),
+    };
+  }
+  refreshFlacButton();
+  renderFlacResults();
+}
+
 // Log-frequency position on the spectrogram's 30 Hz–22 kHz axis (matching
 // the backend's row mapping), as a percentage from the top of the image.
 function flacFreqTopPct(hz) {
@@ -1356,7 +1462,6 @@ async function openFlacWindow() {
     <div class="row wrap f-opts">
       <label><input type="checkbox" id="f-verify"${flacCheck.verify ? ' checked' : ''}> Verify</label>
       <label><input type="checkbox" id="f-deep"${flacCheck.deep ? ' checked' : ''}> Look for lossy source</label>
-      <label><input type="checkbox" id="f-replace"> Replace in place</label>
       <button id="f-run" class="btn primary">Check</button>
       <button id="f-remux" class="btn ghost">Remux needing it…</button>
       <button id="f-train" class="btn ghost">Train detector…</button>
@@ -1373,6 +1478,7 @@ async function openFlacWindow() {
       <button id="f-expand" class="btn ghost">Expand all</button>
     </div>
     <div id="f-tree"></div>
+    <div id="f-remux-view" hidden></div>
     <div id="f-detail"></div>
     <pre class="report" id="f-report"></pre>`);
   flacModal = m;
@@ -1418,25 +1524,47 @@ async function openFlacWindow() {
     await runFlacCheck(flacDir, flacCheck.verify, flacCheck.deep);
   };
   m.querySelector('#f-remux').onclick = async () => {
-    const replace = m.querySelector('#f-replace').checked;
+    if (flacRemux.running) return;
     const needing = flacCheck.reports.filter(r => r.needs_remux);
     if (!needing.length) { m.querySelector('#f-report').textContent = 'nothing needs remux'; return; }
-    if (!confirm(`Remux ${needing.length} file(s)?`)) return;
+    if (!confirm(`Remux ${needing.length} file(s) into native FLAC copies? The originals are left untouched until you review the result.`)) return;
+    flacRemux.running = true;
+    flacRemux.rows = [];
     try {
-      let ok = 0, fail = 0, fails = [];
-      for (const r of needing) {
-        const plan = await api('remux:plan', r.path, {});
-        if (!plan.ok) { fail++; fails.push(`${r.path}: ${plan.reason || 'plan failed'}`); continue; }
-        // remux:run resolves with {ok:false,...} on failure instead of throwing
-        const res = await api('remux:run', plan, { replace }).catch(e => ({ ok: false, message: String((e && e.message) || e) }));
-        if (res && res.ok) ok++;
-        else { fail++; fails.push(`${r.path}: ${(res && res.message) || 'run failed'}`); }
+      for (let i = 0; i < needing.length; i++) {
+        const r = needing[i];
+        const row = {
+          source: r.path, target: '', name: String(r.path).split(/[\\/]/).slice(-1),
+          ok: false, note: '', verified: '', verify_message: '',
+          source_size: r.size || 0, target_size: 0, adopted: null, discarded: false,
+        };
+        flacRemux.rows.push(row);
+        renderFlacRemuxView(`Remuxing ${i + 1}/${needing.length}: ${row.name}…`);
+        try {
+          const plan = await api('remux:plan', r.path, {});
+          if (!plan || !plan.ok) { row.note = (plan && plan.reason) || 'plan failed'; continue; }
+          row.target = plan.target;
+          // remux:run resolves with {ok:false,...} on failure instead of throwing
+          const res = await api('remux:run', plan, {}).catch(e => ({ ok: false, message: String((e && e.message) || e) }));
+          row.ok = !!(res && res.ok);
+          row.note = (res && res.message) || '';
+          row.verified = (res && res.verified) || '';
+          row.verify_message = (res && res.verify_message) || '';
+          row.target_size = (res && res.target_size) || 0;
+          if (res && res.source_size) row.source_size = res.source_size;
+        } catch (e) {
+          row.note = String((e && e.message) || e);
+        }
+        renderFlacRemuxView();
       }
-      m.querySelector('#f-report').textContent = `remux done: ${ok} ok, ${fail} failed — rescan to refresh` + (fails.length ? ' | ' + fails.slice(0,5).join('; ') : '');
-    } catch (e) {
-      m.querySelector('#f-report').textContent = `remux failed: ${String((e && e.message) || e)}`;
+      const okN = flacRemux.rows.filter(x => x.ok).length;
+      status(`FLAC remux: ${okN} of ${flacRemux.rows.length} remuxed to native FLAC copies — review, then replace or discard.`);
+    } finally {
+      flacRemux.running = false;
+      renderFlacRemuxView();
     }
   };
+  renderFlacRemuxView();
   renderFlacResults();
 }
 

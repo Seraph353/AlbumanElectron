@@ -61,6 +61,8 @@ async function runRemux(plan, opts = {}) {
   if (!plan || !plan.ok) return { ok: false, message: (plan && plan.reason) || 'remux not allowed', target_size: 0, backup: null, replaced: false };
   if (!haveFfmpeg()) return { ok: false, message: 'ffmpeg is required to remux but was not found', target_size: 0, backup: null, replaced: false };
   const src = plan.source;
+  let srcSize = 0;
+  try { srcSize = fs.statSync(src).size; } catch {}
   const tgt = replace ? src : plan.target;
   const outDir = path.dirname(replace ? plan.source : plan.target);
   try { fs.mkdirSync(outDir, { recursive: true }); } catch {}
@@ -102,7 +104,7 @@ async function runRemux(plan, opts = {}) {
           const bst = fs.statSync(backup);
           fs.chmodSync(src, bst.mode & 0o7777);
         } catch {}
-        return { ok: true, message: `${path.basename(src)} is now a native FLAC file (original kept as ${path.basename(backup)})`, target_size: size, backup, replaced: true };
+        return { ok: true, message: `${path.basename(src)} is now a native FLAC file (original kept as ${path.basename(backup)})`, target_size: size, backup, replaced: true, verified: ver.method, verify_message: ver.message, source_size: srcSize };
       }
       return { ok: true, message: `${path.basename(src)} is now a native FLAC file`, target_size: size, backup: null, replaced: true };
     } catch (e) {
@@ -119,7 +121,7 @@ async function runRemux(plan, opts = {}) {
       return { ok: false, message: `${path.basename(tgt)} appeared while remuxing; left it alone`, target_size: 0, backup: null, replaced: false };
     }
     fs.renameSync(tmp, tgt);
-    return { ok: true, message: `wrote ${path.basename(tgt)}`, target_size: size, backup: null, replaced: false };
+    return { ok: true, message: `wrote ${path.basename(tgt)} — ${ver.message}`, target_size: size, backup: null, replaced: false, verified: ver.method, verify_message: ver.message, source_size: srcSize };
   } catch (e) {
     try { fs.unlinkSync(tmp); } catch {}
     return { ok: false, message: `could not write ${path.basename(tgt)}: ${e.message}`, target_size: 0, backup: null, replaced: false };
@@ -128,17 +130,20 @@ async function runRemux(plan, opts = {}) {
 function verifyResult(source, candidate, report) {
   // flac -t on candidate must pass
   const v = flaccheck.verifyWithFlac(candidate);
-  if (v.ok === false) return { ok: false, message: `the remuxed file does not decode: ${v.detail}` };
+  if (v.ok === false) return { ok: false, message: `the remuxed file does not decode: ${v.detail}`, method: '' };
   const depth = report && report.audio && report.audio.bit_depth;
   if (depth && flaccheck.decodedMd5) {
     try {
       const a = flaccheck.decodedMd5(source, depth);
       const b = flaccheck.decodedMd5(candidate, depth);
-      if (a && b && a !== b) return { ok: false, message: `the remuxed audio is not identical to the source (${b} != ${a}); nothing was changed` };
-      if (!a && !b) return { ok: false, message: 'could not verify that the audio is unchanged; nothing was changed' };
+      if (a && b) {
+        if (a !== b) return { ok: false, message: `the remuxed audio is not identical to the source (${b} != ${a}); nothing was changed`, method: 'decoded-md5' };
+        return { ok: true, message: 'the decoded audio is bit-identical to the source', method: 'decoded-md5' };
+      }
+      if (!a && !b) return { ok: false, message: 'could not verify that the audio is unchanged; nothing was changed', method: '' };
     } catch {}
   }
-  return { ok: true, message: 'verified' };
+  return { ok: true, message: 'the remuxed file decodes cleanly (decoded-MD5 comparison unavailable)', method: 'decode-only' };
 }
 async function copyMetadata(report, candidate) {
   // delete container-only keys via ffmpeg metadata strip is already handled by -map_metadata 0 at encode;
@@ -167,4 +172,55 @@ async function remuxPath(source, opts = {}) {
   return { plan, result };
 }
 
-module.exports = { BACKUP_SUFFIX, defaultTarget, planRemux, describePlan, runRemux, remuxPath };
+// Review-and-adopt: swap an already-remuxed (and remux-time-verified) copy
+// into the original's name. The original is always staged as a backup first
+// so the swap stays reversible; nothing is re-encoded.
+function adoptRemux(source, candidate, opts = {}) {
+  const { keepBackup = true } = opts || {};
+  source = String(source);
+  candidate = String(candidate);
+  if (path.resolve(candidate) === path.resolve(source)) {
+    return { ok: false, message: 'the remux is the source itself; nothing to adopt', backup: null, replaced: false };
+  }
+  try { if (!fs.statSync(candidate).isFile()) throw new Error('gone'); } catch {
+    return { ok: false, message: `${path.basename(candidate)} no longer exists; nothing was changed`, backup: null, replaced: false };
+  }
+  const v = flaccheck.verifyWithFlac(candidate);
+  if (v.ok === false) {
+    return { ok: false, message: `the remuxed file does not decode: ${v.detail}; nothing was changed`, backup: null, replaced: false };
+  }
+  const backup = source + BACKUP_SUFFIX;
+  try {
+    fs.renameSync(source, backup); // staging: keeps the swap reversible
+    try {
+      fs.renameSync(candidate, source);
+    } catch (e) {
+      try { fs.renameSync(backup, source); } catch {} // roll back
+      throw e;
+    }
+    try { fs.chmodSync(source, fs.statSync(backup).mode & 0o7777); } catch {}
+    if (!keepBackup) { try { fs.unlinkSync(backup); } catch {} }
+    return keepBackup
+      ? { ok: true, message: `${path.basename(source)} is now the remuxed native FLAC (original kept as ${path.basename(backup)})`, backup, replaced: true }
+      : { ok: true, message: `${path.basename(source)} is now the remuxed native FLAC`, backup: null, replaced: true };
+  } catch (e) {
+    return { ok: false, message: `could not replace ${path.basename(source)}: ${e.message}`, backup: null, replaced: false };
+  }
+}
+// Remove a remux copy the user declined to adopt. Never touches the original.
+function discardRemux(source, candidate) {
+  source = String(source);
+  candidate = String(candidate);
+  if (path.resolve(candidate) === path.resolve(source)) {
+    return { ok: false, message: 'refusing to discard the original file' };
+  }
+  try {
+    if (!fs.statSync(candidate).isFile()) return { ok: false, message: `${path.basename(candidate)} no longer exists` };
+    fs.unlinkSync(candidate);
+    return { ok: true, message: `removed ${path.basename(candidate)}` };
+  } catch (e) {
+    return { ok: false, message: `could not remove ${path.basename(candidate)}: ${e.message}` };
+  }
+}
+
+module.exports = { BACKUP_SUFFIX, defaultTarget, planRemux, describePlan, runRemux, remuxPath, adoptRemux, discardRemux };

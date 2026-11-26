@@ -15,7 +15,7 @@ const channels = [
   'repair:scanFile', 'repair:repairFile', 'repair:repairPaths',
   'flaccheck:probe', 'flaccheck:checkPaths', 'flaccheck:spectrogram',
   'calibrate:run', 'calibrate:judge', 'calibrate:learn', 'calibrate:profile', 'calibrate:save', 'calibrate:reset',
-  'remux:plan', 'remux:run',
+  'remux:plan', 'remux:run', 'remux:adopt', 'remux:discard',
   'changes:draft', 'changes:append',
   'dialog:openFolder', 'dialog:openImage',
   'shell:open', 'shell:openExternal', 'fs:readImageB64', 'fs:deleteFile',

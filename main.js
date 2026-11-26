@@ -250,6 +250,8 @@ handleWorker('calibrate:reset');
 
 handleWorker('remux:plan');
 handleWorker('remux:run');
+handleWorker('remux:adopt');
+handleWorker('remux:discard');
 
 handleWorker('changes:draft', (logPath, libRoot) => [requireUnderRoot(logPath), libRoot]);
 handleWorker('changes:append', (logPath, draft) => [requireUnderRoot(logPath), draft]);
