@@ -1152,8 +1152,9 @@ Box walk (ISO-BMFF/MP4): `_iter_boxes(buffer, start, end, depth)` yields
 `size` = big-endian 32-bit; type = next 4 bytes; header 8. If `size == 1`,
 read 64-bit big-endian size at +8 (header 16; stop if beyond end). If
 `size == 0`, size = `end − offset` (to end). If `size < header` stop; payload
-= `[offset+header, min(offset+size, end))`; if empty stop; yield; advance by
-`size`. All bounds-checked so truncated/lying lengths end the walk.
+= `[offset+header, min(offset+size, end))`; if truncated stop; if empty
+(zero-payload box, e.g. ffmpeg's `free`) skip it and keep walking; yield;
+advance by `size`. All bounds-checked so truncated/lying lengths end the walk.
 
 `_read_mp4`: state `{brand, entries[], flac_box=null, trak=0, cover_atom=false,
 cover_track=false, track{}}`; depth-first walk from 0. `ftyp` (payload ≥ 4):
@@ -1272,7 +1273,9 @@ with seconds zero-padded (`max(0,int(s))`).
 `_resolve_audio_facts(ident, report)` (no I/O; prefer the truth):
 RIFF with a WAV map → wav-header facts (rate/depth/channels from WAV) and
 override codec label/lossless from WAV. MP4 with a sample entry →
-`seconds = duration_units/timescale` (0 if timescale 0),
+`seconds = duration_units/timescale` (0 if timescale 0; when that is 0 the
+sane STREAMINFO duration stands in — DASH-style packaging can leave mdhd
+empty),
 `samples = STREAMINFO total if sane else 0`, and if still 0 with a known entry
 rate, `samples = round(seconds*rate)`; source `mp4-sample-entry`. Else if
 STREAMINFO has a rate → streaminfo facts. Else source `unavailable`.

@@ -65,7 +65,10 @@ function* iterBoxes(buf, start, end, depth = 0) {
     }
     if (size < header) return;
     const ps = off + header, pe = Math.min(off + size, end);
-    if (pe <= ps) return;
+    if (pe < ps) return;
+    // a well-formed zero-payload box (e.g. ffmpeg's empty 'free') must be
+    // skipped, not treated as the end of the walk
+    if (pe === ps) { off += size; continue; }
     yield { type, payloadStart: ps, payloadEnd: pe };
     off += size;
   }
@@ -125,7 +128,7 @@ function readMp4(buf) {
                 if (body + 28 <= pe) {
                   entry.channels = buf.readUInt16BE(body + 16);
                   entry.sample_size = buf.readUInt16BE(body + 18);
-                  entry.sample_rate = buf.readUInt32BE(body + 24) >> 16;
+                  entry.sample_rate = buf.readUInt32BE(body + 24) >>> 16;
                 }
               } catch {}
               st.entries.push(entry);
@@ -136,7 +139,7 @@ function readMp4(buf) {
                     const sz = buf.readUInt32BE(es);
                     const nm = buf.toString('latin1', es + 4, es + 8);
                     if ((nm === 'dfLa' || nm === 'fLaC') && sz >= 8 && es + sz <= pe) {
-                      st.flacBox = [es + 4, es + sz];
+                      st.flacBox = [es, es + sz];
                     } else st.flacBox = [off, off + size];
                   } else st.flacBox = [off, off + size];
                 } catch { st.flacBox = [off, off + size]; }
@@ -677,7 +680,10 @@ async function probe(filePath, opts = {}) {
   } else if (ident.mp4_audio) {
     const a = ident.mp4_audio;
     const ts = a.timescale || 0, du = a.duration_units || 0;
-    const seconds = ts ? du / ts : 0;
+    let seconds = ts ? du / ts : 0;
+    // DASH-style packaging can leave mdhd empty; a sane STREAMINFO still
+    // knows the true duration.
+    if (!seconds && si && si.duration) seconds = si.duration;
     let samples = (si && si.sample_rate) ? si.total_samples : 0;
     if (!samples && a.sample_rate) samples = Math.round(seconds * a.sample_rate);
     report.audio = { sample_rate: a.sample_rate || 0, bit_depth: (si && si.bit_depth) || 0, channels: a.channels || 0, total_samples: samples, duration_seconds: seconds, source: 'mp4-sample-entry' };
@@ -721,6 +727,9 @@ async function probe(filePath, opts = {}) {
       report.verify = { ok: null, method: 'none', detail: 'no verifier for this format' };
     }
   }
+  // needs_remux must be set before judge(): the remux findings are part of
+  // the verdict chain (BACKEND.md §9.3) and read it.
+  report.needs_remux = report.lossless === true && report.flac_location && report.flac_location !== 'native';
   // judge
   judge(report, ident, metadata);
   // spectral
@@ -731,7 +740,6 @@ async function probe(filePath, opts = {}) {
   }
   report.status = report.error ? 'error' : worstFindingsRank(report.findings);
   report.ok = report.status === 'info';
-  report.needs_remux = report.lossless === true && report.flac_location && report.flac_location !== 'native';
   report.native_flac = report.container === 'flac' && (report.flac_location === 'native' || report.flac_location === 'id3');
   report.is_lossy = report.lossless === false;
   return report;

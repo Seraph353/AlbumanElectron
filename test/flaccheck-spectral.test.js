@@ -211,3 +211,57 @@ describe('spectral heuristic (context corpus smoke)', () => {
     }
   });
 });
+
+describe('flac-in-mp4 probing (synthetic files)', () => {
+  const DUR = 10;
+  // ffmpeg writes the standard layout these tests guard: an empty `free`
+  // box before an end-of-file `moov`, and the FLAC config in a `dfLa` box.
+  const makeFlacInMp4 = (dir, name) => {
+    const src = path.join(dir, 'src.flac');
+    runFfmpeg(['-v', 'error', '-y', '-f', 'lavfi',
+      '-i', `anoisesrc=d=${DUR}:c=white:r=44100`, '-c:a', 'flac', src]);
+    const out = path.join(dir, name);
+    runFfmpeg(['-v', 'error', '-y', '-i', src, '-c', 'copy', '-f', 'mp4', out]);
+    return out;
+  };
+
+  maybeIt('reads STREAMINFO from the dfLa box of an MP4-wrapped FLAC', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'albuman-fmp4-'));
+    const r = await fc.probe(makeFlacInMp4(dir, 'wrapped.mp4'));
+    assert.strictEqual(r.container, 'isobmff');
+    assert.strictEqual(r.codec, 'flac');
+    assert.ok(r.metadata.streaminfo_sane, 'the dfLa STREAMINFO must parse');
+    assert.ok(!r.findings.some(x => x.code === 'header_invalid'),
+      'a valid dfLa layout must not be reported as damaged');
+    assert.strictEqual(r.audio.sample_rate, 44100, 'the 16.16 rate must decode unsigned');
+    assert.strictEqual(r.needs_remux, true);
+    assert.ok(r.findings.some(x => x.code === 'flac_in_other_container' && x.severity === 'info'),
+      'an honest extension gets the informational remux note');
+  });
+
+  maybeIt('flags an MP4-wrapped FLAC that lies with a .flac extension', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'albuman-fmp4-'));
+    const lying = path.join(dir, 'lying.flac');
+    fs.copyFileSync(makeFlacInMp4(dir, 'wrapped.mp4'), lying);
+    const r = await fc.probe(lying);
+    assert.strictEqual(r.status, 'error');
+    const f = r.findings.find(x => x.code === 'flac_not_native');
+    assert.ok(f, 'needs_remux must exist when the verdict chain runs');
+    assert.strictEqual(f.severity, 'error');
+    assert.ok(f.fix.includes('remux'), 'the advice must be to remux, not rename');
+    assert.ok(!r.findings.some(x => x.code === 'extension_mismatch'),
+      'the misleading "rename it to .flac" advice must not appear');
+    assert.strictEqual(r.audio.sample_rate, 44100);
+  });
+
+  maybeIt('reads positive sample rates from plain AAC m4a files', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'albuman-fmp4-'));
+    const f = path.join(dir, 'plain.m4a');
+    runFfmpeg(['-v', 'error', '-y', '-f', 'lavfi',
+      '-i', `anoisesrc=d=${DUR}:c=white:r=44100`, '-c:a', 'aac', f]);
+    const r = await fc.probe(f);
+    assert.strictEqual(r.audio.sample_rate, 44100,
+      '44100 << 16 overflows int32; the shift must be unsigned');
+  });
+});
+
