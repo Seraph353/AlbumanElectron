@@ -14,7 +14,7 @@ const channels = [
   'settings:get', 'settings:merge',
   'repair:scanFile', 'repair:repairFile', 'repair:repairPaths',
   'flaccheck:probe', 'flaccheck:checkPaths', 'flaccheck:spectrogram',
-  'calibrate:run', 'calibrate:profile', 'calibrate:save', 'calibrate:reset',
+  'calibrate:run', 'calibrate:judge', 'calibrate:learn', 'calibrate:profile', 'calibrate:save', 'calibrate:reset',
   'remux:plan', 'remux:run',
   'changes:draft', 'changes:append',
   'dialog:openFolder', 'dialog:openImage',

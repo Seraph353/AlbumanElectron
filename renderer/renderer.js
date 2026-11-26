@@ -1106,6 +1106,7 @@ async function openTrainWindow() {
       <button id="t-run" class="primary">Calibrate</button>
       <button id="t-apply" class="primary" disabled>Apply &amp; Save</button>
       <button id="t-reset" class="danger">Reset to defaults</button>
+      <button id="t-guess">Guess &amp; correct a folder…</button>
       <button id="t-close">Close</button>
     </div>
     <table id="t-table"><thead><tr><th></th><th>file</th><th>wall dB</th><th>rolloff</th><th>now</th><th>learned</th></tr></thead><tbody></tbody></table>
@@ -1113,6 +1114,7 @@ async function openTrainWindow() {
   const report = m.querySelector('#t-report');
   const tbody = m.querySelector('#t-table tbody');
   m.querySelector('#t-close').onclick = closeModal;
+  m.querySelector('#t-guess').onclick = () => { closeModal(); openLabelWindow(); };
 
   const fmtProfile = (p) => {
     const eff = `wall ${p.effective.wallDb} dB, edge ${(p.effective.edgeLimit / 1000).toFixed(1)} kHz`;
@@ -1200,6 +1202,122 @@ async function openTrainWindow() {
       report.textContent = 'Trained profile discarded — the shipped defaults are active again.';
     } catch (e) {
       report.textContent = `could not reset profile: ${String((e && e.message) || e)}`;
+    }
+  };
+}
+
+// ---------- guess & correct (labeling) ----------
+// Point the detector at an unlabeled folder of known goods (and
+// optionally known or artificial bads); it guesses each file with the
+// active thresholds, the user corrects the wrong rows, and the labels
+// train the thresholds. Applying still requires explicit confirmation.
+async function openLabelWindow() {
+  let judgedDir = null;
+  let suggestion = null;
+  const m = modal(`<h3>Label &amp; Train</h3>
+    <p class="muted">The detector guesses every file in a folder you know the truth about. Correct the rows it got wrong — your labels become the training corpus. Nothing is applied until you confirm.</p>
+    <div class="row wrap"><span class="muted">Folder:</span><code id="l-dir">(choose a folder)</code><button id="l-choose">Choose…</button></div>
+    <div class="row">
+      <button id="l-judge" class="primary">Guess</button>
+      <button id="l-learn" class="primary" disabled>Learn from labels</button>
+      <button id="l-apply" class="primary" disabled>Apply &amp; Save</button>
+      <button id="l-close">Close</button>
+    </div>
+    <table id="l-table"><thead><tr><th>file</th><th>wall dB</th><th>rolloff</th><th>guess</th><th>your label</th><th>learned</th></tr></thead><tbody></tbody></table>
+    <pre class="report" id="l-report">Choose a folder of files you can vouch for, then Guess.</pre>`);
+  const report = m.querySelector('#l-report');
+  const tbody = m.querySelector('#l-table tbody');
+  m.querySelector('#l-close').onclick = closeModal;
+
+  m.querySelector('#l-choose').onclick = async () => {
+    try {
+      const p = await api('dialog:openFolder');
+      if (!p) return;
+      judgedDir = p;
+      suggestion = null;
+      m.querySelector('#l-dir').textContent = p;
+      m.querySelector('#l-learn').disabled = true;
+      m.querySelector('#l-apply').disabled = true;
+      tbody.innerHTML = '';
+      report.textContent = 'Folder chosen — pick Guess to judge every file with the active thresholds.';
+    } catch (e) { report.textContent = `could not choose folder: ${String((e && e.message) || e)}`; }
+  };
+
+  m.querySelector('#l-judge').onclick = async () => {
+    if (!judgedDir) { report.textContent = 'choose a folder first'; return; }
+    tbody.innerHTML = '';
+    suggestion = null;
+    m.querySelector('#l-learn').disabled = true;
+    m.querySelector('#l-apply').disabled = true;
+    report.textContent = 'Guessing… this decodes each file once.';
+    try {
+      const res = await api('calibrate:judge', judgedDir);
+      for (const f of res.files) {
+        const tr = document.createElement('tr');
+        const wall = f.wall_db != null ? f.wall_db.toFixed(1) : (f.measurable ? 'none' : '—');
+        const ro = f.rolloff_hz != null ? (f.rolloff_hz === 0 ? 'none' : `${(f.rolloff_hz / 1000).toFixed(1)}k`) : '—';
+        const guess = f.measurable ? (f.guess ? 'FAKE' : 'pass') : '—';
+        const sel = f.measurable
+          ? `<select data-rel="${esc(f.rel)}"><option value="">(keep guess)</option><option value="fake">FAKE</option><option value="real">genuine</option><option value="skip">skip</option></select>`
+          : '—';
+        tr.innerHTML = `<td>${esc(f.rel)}</td><td>${esc(wall)}</td><td>${esc(ro)}</td><td>${esc(guess)}</td><td>${sel}</td><td>—</td>`;
+        tbody.appendChild(tr);
+      }
+      const n = res.files.length, fired = res.files.filter(f => f.guess).length;
+      m.querySelector('#l-learn').disabled = !res.files.some(f => f.measurable);
+      report.textContent = `guessed ${n} file(s) with the active thresholds (wall ${res.active.wallDb} dB, edge ${(res.active.edgeLimit / 1000).toFixed(1)} kHz): ${fired} flagged FAKE, ${n - fired} pass.` +
+        '\nCorrect any wrong rows via "your label", then Learn from labels. Rows left on "(keep guess)" train as guessed.';
+    } catch (e) {
+      report.textContent = `guess failed: ${String((e && e.message) || e)}`;
+    }
+  };
+
+  m.querySelector('#l-learn').onclick = async () => {
+    if (!judgedDir) { report.textContent = 'choose and guess a folder first'; return; }
+    const labels = {};
+    for (const sel of tbody.querySelectorAll('select')) {
+      if (sel.value) labels[sel.dataset.rel] = sel.value;
+    }
+    report.textContent = 'Learning from labels…';
+    try {
+      const res = await api('calibrate:learn', { dir: judgedDir, labels });
+      const byRel = new Map(res.files.map(f => [f.rel, f]));
+      for (const tr of tbody.querySelectorAll('tr')) {
+        const rel = tr.querySelector('select') && tr.querySelector('select').dataset.rel;
+        const f = rel && byRel.get(rel);
+        if (f) tr.lastElementChild.textContent = f.fresh == null ? '—' : (f.fresh ? 'FAKE' : 'pass');
+      }
+      const s = res.stats;
+      const lines = [
+        `labels: ${s.fakes} fake, ${s.reals} genuine (${res.corrections} correction(s) vs the guesses)`,
+      ];
+      if (res.suggestion && res.feasible) {
+        suggestion = res.suggestion;
+        lines.push(`learned: wall ${res.suggestion.wallDb} dB, edge ${(res.suggestion.edgeLimit / 1000).toFixed(1)} kHz — all labeled fakes flagged, all labeled genuine clean`,
+          `margins: genuine safety ${s.minRealSlack != null ? s.minRealSlack.toFixed(1) : '∞'} dB, fake confidence ${s.minFakeSlack != null ? s.minFakeSlack.toFixed(1) : '∞'} dB`,
+          `leave-one-out: fakes still flagged ${s.looFakes || 'n/a'}, genuine still clean ${s.looRealsClean || 'n/a'}`);
+        m.querySelector('#l-apply').disabled = false;
+      } else {
+        suggestion = null;
+        m.querySelector('#l-apply').disabled = true;
+        lines.push(`no thresholds separate these labels — ${res.reason || 'calibration not feasible'}`,
+          'Fix mislabeled rows (or mark unsure files "skip") and learn again.');
+      }
+      report.textContent = lines.join('\n');
+    } catch (e) {
+      report.textContent = `learning failed: ${String((e && e.message) || e)}`;
+    }
+  };
+
+  m.querySelector('#l-apply').onclick = async () => {
+    if (!suggestion) return;
+    try {
+      await api('calibrate:save', suggestion);
+      m.querySelector('#l-apply').disabled = true;
+      report.textContent = `Profile saved — learned thresholds (wall ${suggestion.wallDb} dB, edge ${(suggestion.edgeLimit / 1000).toFixed(1)} kHz) are now active.`;
+      status('Spectral profile trained from labels and saved.');
+    } catch (e) {
+      report.textContent = `could not save profile: ${String((e && e.message) || e)}`;
     }
   };
 }

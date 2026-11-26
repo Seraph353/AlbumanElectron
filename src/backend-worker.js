@@ -76,6 +76,8 @@ const handlers = {
     .then(b => b ? b.toString('base64') : null),
 
   'calibrate:run': (dirs) => backend.calibrate.calibrate(dirs),
+  'calibrate:judge': (dir) => backend.calibrate.judgeFolder(dir),
+  'calibrate:learn': (dir, labels) => backend.calibrate.learnFromCorrections(dir, labels),
   'calibrate:profile': () => backend.flaccheck.activeSpectralProfile(),
   'calibrate:save': (suggestion, stats) => backend.calibrate.saveLearned(suggestion, stats),
   'calibrate:reset': () => backend.calibrate.resetLearned(),

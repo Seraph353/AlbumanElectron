@@ -32,7 +32,10 @@ behavioural spec it implements is [BACKEND.md](BACKEND.md).
   The detector ships with tuned defaults and can also be **trained**:
   present your own labeled fakes/genuine files in the app
   ("Train detector…") and it learns the thresholds that separate them —
-  the shipped defaults always remain the fallback.
+  or point it at an unlabeled folder you know the truth about
+  ("Guess & correct…"), fix the rows it gets wrong, and let your
+  corrections do the training. The shipped defaults always remain the
+  fallback.
   See [CASE_STUDY.md](CASE_STUDY.md) / [SPECTRAL_RESEARCH.md](SPECTRAL_RESEARCH.md).
 - **Repair**: fix duplicate TXXX frames shadowing standard frames and empty
   APIC MIME types in MP3s, in place, preserving every other tag byte.
@@ -122,7 +125,7 @@ stream-copies (never re-encodes) and verifies the result before publishing.
 npm test
 ```
 
-69 tests: tag vocabulary and ID3 splicing, library parsing, cache round-trip
+71 tests: tag vocabulary and ID3 splicing, library parsing, cache round-trip
 and incremental rescan, backup/restore, the backend worker bridge, the IPC
 trust boundary, the FLAC spectrogram/spectral heuristic, and detector
 calibration (threshold search, profile persistence and fallback). ffmpeg-dependent

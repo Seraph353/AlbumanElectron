@@ -63,7 +63,7 @@ handed out via native dialogs. Main enforces, *before* forwarding:
 | `shell:open` | folders inside the library only |
 | `shell:openExternal` | `http(s)` URLs only |
 | `tags:*`, `art:extract`/`embed`, `flaccheck:*`, `remux:*` | unrestricted by design — core function channels that only ever receive model paths |
-| `calibrate:run` | corpus folders from the library root or native dialogs only; `calibrate:save`/`reset` take no paths |
+| `calibrate:run`/`judge`/`learn` | corpus folders from the library root or native dialogs only; `calibrate:save`/`reset` take no paths |
 
 All channels return the same envelope: `{ok: true, result}` or
 `{ok: false, error}`; the renderer's `api()` helper unwraps it.
@@ -85,7 +85,7 @@ All channels return the same envelope: `{ok: true, result}` or
 | `src/backend/sources.js` | 92 | Source registry; user order + custom sources from settings |
 | `src/backend/repair.js` | 174 | ID3 TXXX/APIC repair on the splicer |
 | `src/backend/flaccheck.js` | 1045 | Container/codec identification, verification, spectral heuristic, spectrogram |
-| `src/backend/calibrate.js` | ~230 | Learns the spectral decision thresholds from a labeled corpus (grid search + leave-one-out) |
+| `src/backend/calibrate.js` | ~300 | Learns the spectral decision thresholds from a labeled corpus or from user corrections on guessed files (grid search + leave-one-out) |
 | `src/backend/spectral-profile.js` | ~60 | Persists/validates the learned profile; missing or invalid → shipped defaults |
 | `src/backend/remux.js` | 170 | Lossless remux planning/execution with MD5 verification |
 | `src/backend/changes.js` | 180 | Change-log drafting from filesystem snapshots |
@@ -174,7 +174,10 @@ worth knowing:
   atomically (in-place keeps `<name>.container-backup`).
 - **Detector training**: `calibrate:run` measures the user's labeled
   fakes/genuine/reference folders and grid-searches the two decision
-  thresholds; `calibrate:save` persists the learned profile (applied
+  thresholds; `calibrate:judge` guesses an unlabeled folder with the
+  active thresholds and `calibrate:learn` turns the user's corrections
+  into the same search (cached evidence, no re-decode);
+  `calibrate:save` persists the learned profile (applied
   immediately in the worker), `calibrate:reset` returns to the shipped
   defaults. Nothing changes until the user applies a result.
 
@@ -258,7 +261,7 @@ npm test        # node --test test/*.test.js
 | `test/backend-worker.test.js` | Worker bridge protocol, error propagation, junk-file scan, concurrency |
 | `test/incremental.test.js` | Single-decode spectrogram, incremental rescan reuse, new-file pickup |
 | `test/flaccheck-spectral.test.js` | Spectral heuristic maths: wall sign, notch gate, window matching, album-context corroboration |
-| `test/calibrate.test.js` | Threshold search (pure), profile persistence + shipped-defaults fallback, synthetic end-to-end calibration |
+| `test/calibrate.test.js` | Threshold search (pure), profile persistence + shipped-defaults fallback, synthetic end-to-end calibration, guess & correct labeling |
 
 Isolation: every file that touches config redirects `XDG_CONFIG_HOME` into a
 temp dir before requiring the backend, so cache/backup/log writes never

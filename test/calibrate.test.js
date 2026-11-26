@@ -102,6 +102,59 @@ describe('profile persistence and fallback', () => {
   });
 });
 
+describe('guess & correct (interactive labeling)', () => {
+  it('refuses to learn from a folder that was never judged', () => {
+    assert.throws(() => cal.learnFromCorrections(path.join(os.tmpdir(), 'albuman-never-judged'), {}),
+      /guess first/);
+  });
+
+  maybeIt('guesses an unlabeled folder and learns from corrections', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'albuman-cal-label-'));
+    const run = (args) => {
+      const r = spawnSync('ffmpeg', ['-v', 'error', '-y', ...args], { timeout: 60000 });
+      assert.strictEqual(r.status, 0, `ffmpeg failed: ${r.stderr}`);
+    };
+    const DUR = 30;
+    run(['-f', 'lavfi', '-i', `anoisesrc=d=${DUR}:c=white:r=44100`, path.join(dir, 'genuine.flac')]);
+    const mp3 = path.join(dir, 'bad.mp3');
+    run(['-f', 'lavfi', '-i', `anoisesrc=d=${DUR}:c=pink:r=44100`, '-c:a', 'libmp3lame', '-b:a', '128k', mp3]);
+    run(['-i', mp3, path.join(dir, 'bad.flac')]);
+
+    // the detector guesses without being told the labels
+    const judged = await cal.judgeFolder(dir);
+    const byRel = new Map(judged.files.map(f => [f.rel, f]));
+    assert.strictEqual(byRel.get('genuine.flac').guess, false, 'full-band noise must be guessed genuine');
+    assert.strictEqual(byRel.get('bad.flac').guess, true, 'the MP3 transcode must be guessed FAKE');
+    assert.strictEqual(byRel.get('bad.mp3').guess, true, 'the bare MP3 must be guessed FAKE');
+
+    // uncorrected rows keep their guess as the label
+    const asGuessed = cal.learnFromCorrections(dir, {});
+    assert.ok(asGuessed.feasible, 'guess-derived labels must separate');
+    assert.strictEqual(asGuessed.corrections, 0);
+    assert.ok(asGuessed.suggestion);
+
+    // explicit labels override the guesses — inverting them must make
+    // the corpus infeasible (a no-wall "fake" can never fire)
+    const inverted = cal.learnFromCorrections(dir, { 'genuine.flac': 'fake', 'bad.flac': 'real' });
+    assert.ok(!inverted.feasible, 'user labels must override the system guesses');
+
+    // corrections and skips reshape the corpus
+    const corrected = cal.learnFromCorrections(dir, { 'bad.mp3': 'skip', 'genuine.flac': 'real' });
+    assert.ok(corrected.feasible);
+    assert.strictEqual(corrected.corrections, 1, 'the skip on bad.mp3 is a correction');
+    assert.strictEqual(corrected.stats.fakes, 1, 'the skipped MP3 must not train');
+    assert.strictEqual(corrected.stats.reals, 1);
+    for (const f of corrected.files) {
+      if (f.label === 'fake') assert.strictEqual(f.fresh, true, `${f.rel} must fire under the learned thresholds`);
+      if (f.label === 'real') assert.strictEqual(f.fresh, false, `${f.rel} must pass under the learned thresholds`);
+    }
+
+    // a one-sided label set is refused rather than silently learned
+    assert.throws(() => cal.learnFromCorrections(dir, { 'genuine.flac': 'real', 'bad.flac': 'real', 'bad.mp3': 'real' }),
+      /at least one fake and one genuine/);
+  });
+});
+
 describe('end-to-end corpus calibration', () => {
   maybeIt('learns thresholds from a synthetic corpus', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'albuman-cal-e2e-'));

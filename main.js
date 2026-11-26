@@ -219,11 +219,22 @@ handleWorker('flaccheck:spectrogram');
 
 // Calibration corpus folders come from native dialogs (or the library
 // root); anything else is refused so the renderer can't point the worker
-// at arbitrary paths.
+// at arbitrary paths. The guess & correct flow judges one such folder
+// and learns from labels the user set on the judged rows.
 handleWorker('calibrate:run', (dirs) => {
   const d = (dirs && typeof dirs === 'object' && !Array.isArray(dirs)) ? dirs : {};
   const ok = (p) => { if (p != null && !underRoot(p) && !isDialogPath(p)) throw new Error('path is outside the library'); return p; };
   return [{ fakes: ok(d.fakes), reals: ok(d.reals), ref: ok(d.ref) }];
+});
+handleWorker('calibrate:judge', (dir) => {
+  if (!underRoot(dir) && !isDialogPath(dir)) throw new Error('path is outside the library');
+  return [dir];
+});
+handleWorker('calibrate:learn', (payload) => {
+  const p = (payload && typeof payload === 'object' && !Array.isArray(payload)) ? payload : {};
+  if (!underRoot(p.dir) && !isDialogPath(p.dir)) throw new Error('path is outside the library');
+  const labels = (p.labels && typeof p.labels === 'object' && !Array.isArray(p.labels)) ? p.labels : {};
+  return [p.dir, labels];
 });
 handleWorker('calibrate:profile');
 handleWorker('calibrate:save');

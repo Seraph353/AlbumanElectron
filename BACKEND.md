@@ -1554,6 +1554,19 @@ Leave-one-out validation re-runs the search without each file and
 reports whether the held-out file is still judged correctly, so a tiny
 corpus cannot silently overfit one lucky file.
 
+**Guess & correct** (`calibrate:judge` / `calibrate:learn`, GUI
+"Guess & correct a folder…"): the interactive path. The user points the
+detector at one *unlabeled* folder of files they can vouch for — known
+goods, optionally with known or artificial bads mixed in — and it guesses
+every file with the currently active thresholds. The user then corrects
+the wrong rows (fake / genuine / skip); rows left uncorrected keep their
+guess as the label, skips are excluded, and the corrected labels feed the
+same grid search. Evidence measured during the judge pass is cached in
+the worker, so learning from labels never re-decodes a file — and the raw
+evidence never crosses the IPC boundary, only the per-file verdicts. A
+one-sided label set (no fakes or no genuine) is refused rather than
+silently learned.
+
 `spectral-profile.js` persists the learned values to
 `<config>/albuman/spectral-profile.json` (atomic tmp+rename, version 1,
 `trained_at` stamp). `flaccheck` applies the profile at module load and

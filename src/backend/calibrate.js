@@ -204,7 +204,81 @@ function resetLearned() {
   return fc.activeSpectralProfile();
 }
 
+// ---- guess & correct (interactive labeling) ----
+// The user points the detector at an unlabeled folder of known goods
+// (and optionally known or artificial bads); it guesses every file with
+// the currently active thresholds, the user corrects the wrong rows, and
+// the corrections train the thresholds. Evidence measured during the
+// judge pass is cached, so learning from labels never re-decodes.
+const judged = new Map(); // abs path -> { e, guess } from the last judgeFolder
+
+function underDir(p, dir) {
+  try {
+    const rel = path.relative(path.resolve(dir), path.resolve(p));
+    return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+  } catch { return false; }
+}
+
+async function judgeFolder(dir) {
+  if (!fc.haveFfmpeg() || !fc.haveFfprobe()) throw new Error('ffmpeg and ffprobe are required for calibration');
+  const files = walk(dir).filter(f => fc.AUDIO_EXTENSIONS.includes(path.extname(f).toLowerCase()));
+  if (!files.length) throw new Error(`no audio files found under ${dir}`);
+  const active = fc.activeSpectralProfile();
+  judged.clear();
+  const out = [];
+  for (const full of files.sort()) {
+    const rel = path.relative(dir, full);
+    const facts = await fc.spectralFacts(full, durationOf(full), 16);
+    if (!facts) {
+      out.push({ path: full, rel, measurable: false, guess: null, wall_db: null, wall_hz: null, rolloff_hz: null });
+      continue;
+    }
+    const e = { rolloff0: facts.rolloff_hz === 0, wall_hz: facts.wall_hz, wall_db: facts.wall_db };
+    const guess = fires(e, active.effective.wallDb, active.effective.edgeLimit);
+    judged.set(full, { e, guess });
+    out.push({
+      path: full, rel, measurable: true, guess,
+      wall_db: facts.wall_db, wall_hz: facts.wall_hz, rolloff_hz: facts.rolloff_hz,
+    });
+  }
+  log('Albuman.Calibrate', 'info', `judged ${out.length} file(s) under ${dir}`);
+  return { dir, active: active.effective, files: out };
+}
+
+// labels: { <rel>: 'fake' | 'real' | 'skip' } — a rel absent from the
+// map (or '') keeps the system's guess as its label.
+function learnFromCorrections(dir, labels) {
+  const lab = (labels && typeof labels === 'object' && !Array.isArray(labels)) ? labels : {};
+  const fakes = [], reals = [], rows = [];
+  let corrections = 0;
+  for (const [full, rec] of judged) {
+    if (!underDir(full, dir)) continue;
+    const rel = path.relative(dir, full);
+    const derived = rec.guess ? 'fake' : 'real';
+    let label = lab[rel];
+    if (label === undefined || label === '') label = derived;
+    if (label === 'skip') { corrections++; continue; } // excluded by the user, not mislabeled
+    if (label !== 'fake' && label !== 'real') continue;
+    if (label !== derived) corrections++;
+    (label === 'fake' ? fakes : reals).push(rec.e);
+    rows.push({ rel, label, guess: rec.guess, e: rec.e });
+  }
+  if (!rows.length) throw new Error(`nothing judged under ${dir} yet — run a guess first`);
+  if (!fakes.length || !reals.length) {
+    throw new Error(`labels must include at least one fake and one genuine file (got ${fakes.length} fake, ${reals.length} genuine)`);
+  }
+  const result = calibrateFromFacts(fakes, reals);
+  for (const r of rows) {
+    r.fresh = result.suggestion ? fires(r.e, result.suggestion.wallDb, result.suggestion.edgeLimit) : null;
+    delete r.e; // evidence never crosses the IPC boundary
+  }
+  log('Albuman.Calibrate', 'info',
+    `labels ${fakes.length}f/${reals.length}r (${corrections} correction(s)) -> ${result.suggestion ? `wall ${result.suggestion.wallDb}dB edge ${result.suggestion.edgeLimit}Hz` : 'no feasible thresholds'}${result.feasible ? '' : ' (infeasible)'}`);
+  return { corrections, files: rows, ...result };
+}
+
 module.exports = {
   calibrate, calibrateFromFacts, fires, realSlack, fakeSlack,
   saveLearned, resetLearned, loadProfile: profile.loadProfile,
+  judgeFolder, learnFromCorrections,
 };
