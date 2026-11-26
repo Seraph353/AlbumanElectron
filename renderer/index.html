@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: file:; script-src 'self'">
 <title>Albuman</title>
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -59,7 +59,7 @@
       </div>
       <section id="tab-home" class="tab active">
         <div class="hero card">
-          <div class="hero-cover">♪</div>
+          <img class="hero-cover" src="../build/icon.png" alt="Albuman">
           <div class="hero-meta">
             <h2 id="home-title">Welcome to Albuman</h2>
             <p id="home-sub" class="muted">Open a library rooted at <code>&lt;Artist&gt;/&lt;Album&gt;/</code> to manage covers, lyrics and tags.</p>
