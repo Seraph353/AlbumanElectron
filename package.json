@@ -35,7 +35,8 @@
       "main.js",
       "preload.js",
       "src/**/*",
-      "renderer/**/*"
+      "renderer/**/*",
+      "build/icon.png"
     ],
     "linux": {
       "target": [
@@ -52,13 +53,15 @@
       "depends": [
         "ffmpeg",
         "flac"
-      ]
+      ],
+      "afterInstall": "build/linux-after-install.sh"
     },
     "rpm": {
       "depends": [
         "ffmpeg",
         "flac"
-      ]
+      ],
+      "afterInstall": "build/linux-after-install.sh"
     }
   },
   "homepage": "https://github.com/seraph353/albuman-electron",

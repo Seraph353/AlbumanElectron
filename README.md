@@ -168,8 +168,13 @@ distro ships it.
 
 **Fedora note:** electron-builder's bundled `fpm` (portable Ruby) needs the
 legacy `libcrypt.so.1`, which recent Fedora no longer ships by default.
-Install it once with `sudo dnf install libxcrypt-compat` (or extract the RPM
-somewhere and point `LD_LIBRARY_PATH` at it).
+Install it once with `sudo dnf install libxcrypt-compat`, or without root:
+
+```sh
+dnf download libxcrypt-compat
+rpm2cpio libxcrypt-compat-*.x86_64.rpm | cpio -id
+LD_LIBRARY_PATH=$PWD/usr/lib64 npm run dist -- --publish never
+```
 
 ## Releasing
 

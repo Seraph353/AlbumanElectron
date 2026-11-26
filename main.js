@@ -35,6 +35,9 @@ function createWindow() {
     minWidth: 900,
     minHeight: 600,
     title: 'Albuman',
+    // Without this the running window falls back to a generic icon
+    // (the icon ships inside the package via build.files).
+    icon: path.join(__dirname, 'build', 'icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
