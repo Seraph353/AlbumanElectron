@@ -1965,8 +1965,27 @@ async function openLabelWindow() {
 }
 
 // ---------- repair ----------
+// Human-readable repair summary — same language as the backend's
+// formatSummary, plus the per-file detail the JSON dump used to carry.
+function repairReport(s) {
+  if (!s.files_with_issues && !(s.failures || []).length) return `Checked ${s.scanned} file(s); no problems found.`;
+  const bits = [`Checked ${s.scanned} file(s)`, `${s.files_with_issues} with issues`];
+  if (s.files_repaired) bits.push(`repaired ${s.files_repaired}`);
+  if (s.tag_keys) bits.push(`removed ${s.tag_keys} duplicate tag key(s)`);
+  if (s.covers) bits.push(`fixed ${s.covers} cover MIME field(s)`);
+  const lines = [bits.join(' · ') + '.'];
+  for (const p of (s.fixed_paths || [])) lines.push(`repaired  ${p}`);
+  for (const f of (s.failures || [])) lines.push(`failed    ${f}`);
+  return lines.join('\n');
+}
 async function openRepair() {
-  const m = modal(`<h3>Repair Tags &amp; Covers</h3><p class="muted">Scans MP3s for duplicate TXXX frames and empty APIC MIME. A backup is made first.</p><div class="row"><button id="m-run" class="primary">Scan &amp; Repair</button><button id="m-cancel">Close</button></div><pre class="report" id="m-out"></pre>`);
+  const m = modal(`<h3>Repair Tags &amp; Covers</h3>
+    <p class="muted">Scans MP3s for duplicate TXXX frames and empty APIC MIME. A backup is made first.</p>
+    <div class="row wrap">
+      <button id="m-run" class="btn primary">Scan &amp; Repair</button>
+      <button id="m-cancel" class="btn ghost">Close</button>
+    </div>
+    <pre class="report" id="m-out"></pre>`);
   m.querySelector('#m-cancel').onclick = closeModal;
   m.querySelector('#m-run').onclick = async () => {
     const out = m.querySelector('#m-out');
@@ -1977,7 +1996,7 @@ async function openRepair() {
       if (!files.length) { out.textContent = 'no MP3 files in the library'; return; }
       await api('tags:backup', files, state.root);
       const res = await api('repair:repairPaths', files);
-      out.textContent = JSON.stringify(res, null, 1);
+      out.textContent = repairReport(res);
       if (state.root) loadRoot(state.root, false);
     } catch (e) {
       out.textContent = `repair failed: ${String((e && e.message) || e)}`;
@@ -1987,7 +2006,15 @@ async function openRepair() {
 
 // ---------- bulk ----------
 function openBulk() {
-  const m = modal(`<h3>Bulk Actions</h3><p class="muted">Applies to all albums (fetch lyrics LRCLib-only, download art, embed art).</p><div class="row"><button id="m-lyr">Fetch lyrics (all missing)</button><button id="m-art">Download album art</button><button id="m-emb">Embed album art</button><button id="m-cancel">Close</button></div><pre class="report" id="m-out"></pre>`);
+  const m = modal(`<h3>Bulk Actions</h3>
+    <p class="muted">Applies to all albums (fetch lyrics LRCLib-only, download art, embed art).</p>
+    <div class="row wrap">
+      <button id="m-lyr" class="btn">Fetch lyrics (all missing)</button>
+      <button id="m-art" class="btn">Download album art</button>
+      <button id="m-emb" class="btn">Embed album art</button>
+      <button id="m-cancel" class="btn ghost">Close</button>
+    </div>
+    <pre class="report" id="m-out"></pre>`);
   m.querySelector('#m-cancel').onclick = closeModal;
   const out = (t) => { m.querySelector('#m-out').textContent = t; };
   m.querySelector('#m-lyr').onclick = async () => {
@@ -2042,17 +2069,27 @@ function openBulk() {
 
 // ---------- changes ----------
 async function openChanges() {
-  const m = modal(`<h3>Change Log</h3><div class="row"><button id="m-draft" class="primary">Draft changes</button><button id="m-cancel">Close</button></div><pre class="report" id="m-out"></pre><div class="row"><button id="m-append">Append to log</button></div>`);
+  const m = modal(`<h3>Change Log</h3>
+    <p class="muted">Compares the library against the last recorded snapshot and drafts the differences for <code>changes.txt</code>.</p>
+    <div class="row wrap">
+      <button id="m-draft" class="btn primary">Draft changes</button>
+      <button id="m-append" class="btn" disabled>Append to log</button>
+      <button id="m-cancel" class="btn ghost">Close</button>
+    </div>
+    <pre class="report" id="m-out"></pre>`);
   let draft = null;
+  const appendBtn = m.querySelector('#m-append');
   m.querySelector('#m-cancel').onclick = closeModal;
   m.querySelector('#m-draft').onclick = async () => {
     const home = state.root || '.';
     draft = await api('changes:draft', `${home}/changes.txt`, home);
     m.querySelector('#m-out').textContent = draft.text;
+    appendBtn.disabled = false;
   };
-  m.querySelector('#m-append').onclick = async () => {
+  appendBtn.onclick = async () => {
     if (!draft) return;
     await api('changes:append', `${state.root}/changes.txt`, draft);
     m.querySelector('#m-out').textContent += '\n(appended)';
+    appendBtn.disabled = true;
   };
 }
