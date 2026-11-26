@@ -8,6 +8,10 @@ lossless.
 This is the Electron/Node port of the original Python Albuman backend; the
 behavioural spec it implements is [BACKEND.md](BACKEND.md).
 
+> **AI agents:** read [AGENTS.md](AGENTS.md) before changing anything —
+> working rules, hard rules, and the required commit format (enforced by a
+> commit-msg hook and CI).
+
 ## Features
 
 - **Library scan** of `<root>/<Artist>/<Album>/` with a per-root JSON

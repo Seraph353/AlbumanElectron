@@ -7,6 +7,23 @@ on:
   pull_request:
 
 jobs:
+  lint-commits:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Lint commit messages (AGENTS.md format)
+        run: |
+          RANGE="${{ github.event.before }}..HEAD"
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            RANGE="origin/${{ github.base_ref }}..HEAD"
+          fi
+          # a brand-new branch has no 'before' — lint just the head commit
+          if ! git rev-parse --verify --quiet "$RANGE" >/dev/null 2>&1; then
+            RANGE="HEAD"
+          fi
+          sh hooks/commit-msg --range "$RANGE"
   test:
     runs-on: ubuntu-latest
     steps:

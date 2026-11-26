@@ -1,0 +1,79 @@
+#!/bin/sh
+# Commit-message format guard — enforces the AGENTS.md "Commits" rules
+# mechanically, so the convention survives agents that skip the docs.
+#
+#   hook mode:  hooks/commit-msg <message-file>     (activated by `npm install`
+#               via the prepare script setting core.hooksPath)
+#   lint mode:  hooks/commit-msg --range <range>    (used by CI; reports every
+#               bad commit in the range, then exits non-zero)
+#
+# Exempt subjects: merge commits, reverts, and plain release tags ("2.0.0")
+# — the established history uses those shapes.
+TYPES='fix|perf|feat|docs|build|chore|test'
+
+exempt_subject() {
+  case "$1" in
+    "Merge "*|"Revert "*|[0-9]*.[0-9]*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Prints problems (if any) and returns non-zero when the message is invalid.
+check_message() { # $1 = subject, $2 = full message
+  if exempt_subject "$1"; then return 0; fi
+  case "$1" in
+    *:*) ;;
+    *) echo "  subject must be '<type>: <description>' with type one of: $TYPES" ; return 1 ;;
+  esac
+  type=${1%%:*}
+  case "$type" in
+    fix|perf|feat|docs|build|chore|test) ;;
+    *) echo "  type '$type' is not one of: $TYPES" ; return 1 ;;
+  esac
+  desc=${1#*: }
+  if [ -z "$desc" ] || [ "$desc" = "$1" ]; then
+    echo "  no description after the '<type>:' prefix"
+    return 1
+  fi
+  case "$2" in
+    *"Co-authored-by: "*) ;;
+    *) echo "  missing the Co-authored-by: trailer (AGENTS.md: name the LLM that did the work)" ; return 1 ;;
+  esac
+  return 0
+}
+
+if [ "$1" = "--range" ]; then
+  range=$2
+  if [ -z "$range" ]; then
+    echo "usage: $0 --range <git-range>" >&2
+    exit 2
+  fi
+  status=0
+  for hash in $(git rev-list "$range"); do
+    short=$(git rev-parse --short "$hash")
+    subject=$(git log -1 --format=%s "$hash")
+    body=$(git log -1 --format=%B "$hash")
+    if ! out=$(check_message "$subject" "$body"); then
+      echo "commit $short: $subject"
+      echo "$out"
+      status=1
+    fi
+  done
+  if [ "$status" -eq 0 ]; then
+    echo "commit messages OK ($range)"
+  fi
+  exit $status
+fi
+
+if [ -z "$1" ]; then
+  echo "usage: $0 <message-file> | --range <git-range>" >&2
+  exit 2
+fi
+subject=$(head -n 1 "$1")
+body=$(cat "$1")
+if ! out=$(check_message "$subject" "$body"); then
+  echo "commit rejected (see AGENTS.md 'Commits'):"
+  echo "$out"
+  exit 1
+fi
+exit 0

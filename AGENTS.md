@@ -108,3 +108,10 @@ Co-authored-by: GLM 5.3 (Z.ai) <noreply@z.ai>
   `git reset --hard origin/master` and re-apply any unfinished work as
   a new commit. Publication can be verified read-only via the GitHub
   API (latest commit on `master`).
+
+This format is enforced mechanically, not just by this document:
+[hooks/commit-msg](hooks/commit-msg) validates every commit (activated
+by `npm install` via the `prepare` script setting `core.hooksPath`), and
+the CI `lint-commits` job runs the same script over each pushed range —
+bypassing the hook with `--no-verify` will still fail the build. Merge
+commits, reverts and plain release-tag subjects ("2.0.0") are exempt.

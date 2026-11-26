@@ -14,7 +14,8 @@
     "dist": "electron-builder --linux",
     "dist:appimage": "electron-builder --linux AppImage",
     "dist:deb": "electron-builder --linux deb",
-    "dist:rpm": "electron-builder --linux rpm"
+    "dist:rpm": "electron-builder --linux rpm",
+    "prepare": "git config core.hooksPath hooks"
   },
   "dependencies": {
     "music-metadata": "^12.8.3",
