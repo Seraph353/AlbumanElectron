@@ -3,7 +3,7 @@
 Condensed reference for this codebase: how the processes fit, how data flows,
 and the invariants a change is likely to break. For the exact behavioural
 specification of every backend operation see [BACKEND.md](BACKEND.md); for
-user-facing setup see [README.md](README.md).
+user-facing setup see [README.md](../README.md).
 
 ## At a glance
 

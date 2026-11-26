@@ -6,7 +6,7 @@ including a FLAC "honesty checker" that catches lossy audio dressed up as
 lossless.
 
 This is the Electron/Node port of the original Python Albuman backend; the
-behavioural spec it implements is [BACKEND.md](BACKEND.md).
+behavioural spec it implements is [BACKEND.md](docs/BACKEND.md).
 
 > **AI agents:** read [AGENTS.md](AGENTS.md) before changing anything —
 > working rules, hard rules, and the required commit format (enforced by a
@@ -55,7 +55,7 @@ behavioural spec it implements is [BACKEND.md](BACKEND.md).
   ("Guess & correct…"), fix the rows it gets wrong, and let your
   corrections do the training. The shipped defaults always remain the
   fallback.
-  See [CASE_STUDY.md](CASE_STUDY.md) / [SPECTRAL_RESEARCH.md](SPECTRAL_RESEARCH.md).
+  See [SPECTRAL_RESEARCH.md](docs/SPECTRAL_RESEARCH.md).
 - **Repair**: fix duplicate TXXX frames shadowing standard frames and empty
   APIC MIME types in MP3s, in place, preserving every other tag byte.
 - **Change log**: draft/append a human-readable log of library additions,
@@ -133,7 +133,7 @@ stream-copies (never re-encodes) and verifies the result before publishing.
 - The renderer is sandboxed and untrusted: file IPC only accepts paths inside
   the opened library (plus paths picked via native dialogs), external links
   are `http(s)`-only, and navigation/popups are denied. See
-  [ARCHITECTURE.md](ARCHITECTURE.md#ipc-trust-boundary).
+  [ARCHITECTURE.md](docs/ARCHITECTURE.md#ipc-trust-boundary).
 - Remux verifies the candidate decodes and its decoded MD5 matches the
   source before replacing anything; the original is kept as
   `<name>.container-backup`.
@@ -144,7 +144,7 @@ stream-copies (never re-encodes) and verifies the result before publishing.
 npm test
 ```
 
-71 tests: tag vocabulary and ID3 splicing, library parsing, cache round-trip
+87 tests: tag vocabulary and ID3 splicing, library parsing, cache round-trip
 and incremental rescan, backup/restore, the backend worker bridge, the IPC
 trust boundary, the FLAC spectrogram/spectral heuristic, and detector
 calibration (threshold search, profile persistence and fallback). ffmpeg-dependent
@@ -231,11 +231,12 @@ convenient. (The license field is set per the owner's choice.)
 
 ## Documentation
 
-- [ARCHITECTURE.md](ARCHITECTURE.md) — process model, module map, data flow,
+- [ARCHITECTURE.md](docs/ARCHITECTURE.md) — process model, module map, data flow,
   threading rules, extension points.
-- [BACKEND.md](BACKEND.md) — the behavioural specification of every backend
+- [BACKEND.md](docs/BACKEND.md) — the behavioural specification of every backend
   operation (the source of truth for porting or reimplementation).
-- [CASE_STUDY.md](CASE_STUDY.md) / [SPECTRAL_RESEARCH.md](SPECTRAL_RESEARCH.md)
-  — the spectral lossy-detection heuristic: research log, numbers, lock-in.
-- [report.md](report.md) — the 2026-11 code review this cleanup round came
+- [SPECTRAL_RESEARCH.md](docs/SPECTRAL_RESEARCH.md)
+  — the spectral lossy-detection heuristic: case-study narrative, research
+  log, numbers, lock-in.
+- [report.md](docs/report.md) — the 2026-11 code review this cleanup round came
   from, with remediation status.

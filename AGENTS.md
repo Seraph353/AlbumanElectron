@@ -11,10 +11,10 @@ libraries laid out as `<root>/<Artist>/<Album>/`. It keeps tags, cover
 art and lyrics honest, and includes a FLAC "honesty checker" that
 detects lossy audio dressed up as lossless.
 
-- **BACKEND.md** — the behavioural spec the port implements.
-- **ARCHITECTURE.md** — process model, IPC trust boundary, module map,
+- **docs/BACKEND.md** — the behavioural spec the port implements.
+- **docs/ARCHITECTURE.md** — process model, IPC trust boundary, module map,
   cache design, extension points. Read this first for orientation.
-- **report.md** — the living review document. §7 records what is fixed
+- **docs/report.md** — the living review document. §7 records what is fixed
   (with commit hashes), §8 lists what remains, in suggested order, and
   what is deliberately left open. **Keep §7/§8 current when you fix a
   finding** — the next agent starts there.
@@ -42,12 +42,12 @@ detects lossy audio dressed up as lossless.
    a handler in `src/backend-worker.js` (or `main.js` if it needs
    Electron), the channel name in `preload.js`'s allowlist, and — if it
    touches files — a trust rule in `main.js`'s `prepare` hook. See
-   ARCHITECTURE.md "IPC trust boundary" for the channel/rules table.
+   docs/ARCHITECTURE.md "IPC trust boundary" for the channel/rules table.
 3. **`tags.js` is the only module that reads/writes tags.** Reuse its
    splicer; never re-parse ID3 elsewhere.
 4. **Do not re-tune the spectral thresholds.** `05 - Basin.wav` missing
    at −15.2 dB vs the −15.5 cut is a documented borderline
-   (SPECTRAL_RESEARCH.md §11), not a regression.
+   (docs/SPECTRAL_RESEARCH.md §11), not a regression.
 5. **Settings writes go through `settings:merge`** (load-merge-save);
    never do whole-object get→modify→set — that race drops keys (B11).
    **`.lrc` paths come from `lyrics:lrcPath`**; never re-derive them in
@@ -59,7 +59,7 @@ detects lossy audio dressed up as lossless.
 
 ## Workflow
 
-1. Start from **report.md §8** — it lists the remaining work in
+1. Start from **docs/report.md §8** — it lists the remaining work in
    suggested order and flags what is intentionally deferred (e.g.
    feature-sized items, the packaging icon which is the owner's design
    choice, corpus growth which needs the owner's files).
@@ -67,8 +67,8 @@ detects lossy audio dressed up as lossless.
    command that covers the change, but run the **full `npm test`** before
    claiming any task done. `npm audit` should stay clean.
 3. Update directly related documentation in the same change: README.md
-   features/config tables, ARCHITECTURE.md module map and flows,
-   BACKEND.md sections whose behaviour changed, and report.md §7/§8.
+   features/config tables, docs/ARCHITECTURE.md module map and flows,
+   docs/BACKEND.md sections whose behaviour changed, and docs/report.md §7/§8.
 4. Verify with evidence, not assumption: run the tests, and for
    network-facing features do a live smoke test where practical (e.g.
    the MusicBrainz fetch was checked against the real API).

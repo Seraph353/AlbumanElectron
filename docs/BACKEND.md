@@ -16,12 +16,14 @@ Python-era names are kept in parentheses only as historical cross-reference.
 
 Canonical companions (do not duplicate; read first):
 
-- `README.md` — user-visible behaviour, library layout, CLI examples, install.
+- `README.md` (repo root) — user-visible behaviour, library layout, CLI
+  examples, install.
 - `ARCHITECTURE.md` — process model, module map, data model, IPC trust
   boundary, key flows, threading rules, extension points, known issues,
   test layout.
-- `CASE_STUDY.md` + `SPECTRAL_RESEARCH.md` — spectral heuristic: corpus,
-  failed designs, sweep numbers, lock-in rule. Do not re-tune thresholds.
+- `SPECTRAL_RESEARCH.md` (case study + research log) — spectral heuristic:
+  corpus, failed designs, sweep numbers, lock-in rule. Do not re-tune
+  thresholds.
 
 Code under description (this repository): `src/backend/util.js` (82 lines),
 `src/backend/library.js` (373), `src/backend/tags.js` (1191),
