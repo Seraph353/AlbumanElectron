@@ -173,14 +173,14 @@ somewhere and point `LD_LIBRARY_PATH` at it).
 
 ## Releasing
 
-Releases are built **locally** — CI only runs the tests and verifies the
-packages still build (as workflow artifacts). To publish a release:
+Releases are built **locally** — CI runs the tests only and never builds
+or publishes packages. To publish a release:
 
 ```sh
 npm version patch       # bumps package.json, commits, and tags vX.Y.Z
                         # (use minor / major for bigger jumps)
 npm run dist -- --publish never   # AppImage + deb + rpm into dist/
-git push origin master vX.Y.Z     # CI validates; it does not publish
+git push origin master vX.Y.Z     # CI runs the tests; it builds nothing
 ```
 
 Then attach the local packages to the tag on github.com: **Releases →
