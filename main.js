@@ -92,12 +92,15 @@ function handle(channel, fn) {
 let backendWorkers = []; // { worker, pending: Set<call id> }
 let workerCallSeq = 0;
 const pendingWorkerCalls = new Map();
-// Streamed worker progress is routed per channel: the FLAC check and the
-// repair scan/apply runs each have their own renderer event.
+// Streamed worker progress is routed per channel: the FLAC check, the
+// repair scan/apply runs and the detector-training measurements each have
+// their own renderer event.
 const PROGRESS_EVENTS = {
   'flaccheck:checkPaths': 'flaccheck:progress',
   'repair:scanPaths': 'repair:progress',
   'repair:repairPaths': 'repair:progress',
+  'calibrate:run': 'calibrate:progress',
+  'calibrate:judge': 'calibrate:progress',
 };
 
 function desiredWorkerCount() {

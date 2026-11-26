@@ -120,12 +120,17 @@ describe('guess & correct (interactive labeling)', () => {
     run(['-f', 'lavfi', '-i', `anoisesrc=d=${DUR}:c=pink:r=44100`, '-c:a', 'libmp3lame', '-b:a', '128k', mp3]);
     run(['-i', mp3, path.join(dir, 'bad.flac')]);
 
-    // the detector guesses without being told the labels
-    const judged = await cal.judgeFolder(dir);
+    // the detector guesses without being told the labels; the measurement
+    // streams one progress event per file (rel name as the note)
+    const seen = [];
+    const judged = await cal.judgeFolder(dir, (done, total, note) => seen.push({ done, total, note }));
     const byRel = new Map(judged.files.map(f => [f.rel, f]));
     assert.strictEqual(byRel.get('genuine.flac').guess, false, 'full-band noise must be guessed genuine');
     assert.strictEqual(byRel.get('bad.flac').guess, true, 'the MP3 transcode must be guessed FAKE');
     assert.strictEqual(byRel.get('bad.mp3').guess, true, 'the bare MP3 must be guessed FAKE');
+    assert.deepStrictEqual(seen.map(s => s.done), [1, 2, 3], 'one progress event per file, in order');
+    assert.ok(seen.every(s => s.total === 3), 'the total must cover the whole folder');
+    assert.deepStrictEqual(seen.map(s => s.note).sort(), ['bad.flac', 'bad.mp3', 'genuine.flac']);
 
     // uncorrected rows keep their guess as the label
     const asGuessed = cal.learnFromCorrections(dir, {});
@@ -178,7 +183,11 @@ describe('end-to-end corpus calibration', () => {
     run(['-f', 'lavfi', '-i', `anoisesrc=d=${DUR}:c=pink:r=44100`, '-c:a', 'libmp3lame', '-b:a', '128k', mp3b]);
     run(['-i', mp3b, path.join(fakesDir, 'f2.flac')]);
 
-    const res = await cal.calibrate({ fakes: fakesDir, reals: realsDir, ref: refDir });
+    // the measurement streams one progress event per file across all
+    // three corpora, fakes first, with a shared running total
+    const seen = [];
+    const res = await cal.calibrate({ fakes: fakesDir, reals: realsDir, ref: refDir },
+      (done, total, note) => seen.push({ done, total, note }));
     assert.ok(res.feasible, `synthetic corpus must be separable (${res.reason})`);
     assert.ok(res.suggestion);
     for (const f of res.files.filter(x => x.cat === 'fake')) {
@@ -188,5 +197,10 @@ describe('end-to-end corpus calibration', () => {
       assert.strictEqual(f.fresh, false, `${f.rel} must pass under the learned thresholds`);
     }
     assert.strictEqual(res.stats.refsFired, res.stats.refs, 'the reference MP3s must fire (sensitivity)');
+    assert.deepStrictEqual(seen.map(s => s.done), [1, 2, 3, 4, 5, 6]);
+    assert.ok(seen.every(s => s.total === 6), 'the total must cover fakes + reals + refs');
+    assert.ok(seen[0].note.startsWith('fake: '), 'fakes are measured first');
+    assert.ok(seen[2].note.startsWith('real: '), 'reals follow the fakes');
+    assert.ok(seen[4].note.startsWith('ref: '), 'reference MP3s are measured last');
   });
 });

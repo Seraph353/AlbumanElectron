@@ -128,6 +128,7 @@ Roughly in value order; all fit the existing "folder-based library, tags/art/lyr
 - **Fixed (this pass, 2026-11-26)**: repository cleanup — the root-level docs moved into `docs/` (ARCHITECTURE.md, BACKEND.md, SPECTRAL_RESEARCH.md, this file; README.md and AGENTS.md stay in root by convention), CASE_STUDY.md merged into SPECTRAL_RESEARCH.md §0 as the narrative opening (its port-errata blockquote deduplicated into a pointer to §11), and every cross-reference updated (README/AGENTS links, intra-doc links, `../` prefixes for repo-relative links). README's test count refreshed to the actual 87. No code changed.
 - **Changed (this pass, 2026-11-26, owner request)**: adopting remuxes no longer leaves `*.container-backup` files by default. The review panel's **Replace originals with remuxes** now passes the new `remux_keep_backup` setting (default **false** — the user has already reviewed and accepted the verified swap, so the replaced original is deleted once the rename succeeds; the rename staging still makes the swap itself atomic and reversible on failure). A "Keep remux backups" checkbox in Settings restores the old preserve-as-backup behaviour. The backend `adoptRemux` contract is unchanged (its `keepBackup` option already existed; the CLI keeps its `--no-backup` default of keeping backups). Confirm/status/review-panel texts follow the setting. Covered by a new ffmpeg-gated test in [test/remux.test.js](../test/remux.test.js); 88/88 tests pass.
 - **Fixed (this pass, 2026-11-26)**: **Q9** — the Settings window is now a source manager instead of raw comma-separated id lists. Each category (lyrics / album art / artist art) renders as an ordered checkbox list with human labels and ↑/↓ reorder buttons; disabled sources stay visible below the enabled order. A custom-sources section creates and removes `custom_sources` entries (LRCLib-compatible instances and image URL templates) with name + URL validation (`http(s)` only), auto-enabling them in the matching lists (image templates join both art lists). New read-only `sources:catalog` channel (`sources.catalog()`: built-ins with labels, custom entries, creatable types) follows the worker-bridge pattern with no trust rule (takes no paths). Save still commits through `settings:merge` and refuses to disable every source in a category (an empty list silently falls back to all defaults). Covered by two new tests in [test/followups.test.js](../test/followups.test.js); 90/90 tests pass. BACKEND.md §5 updated (`catalog()` contract, "Settings UI out of scope" note replaced).
+- **Fixed (this pass, 2026-11-26)**: detector-training menu overhaul. The training windows' buttons were unstyled leftovers (`class="primary"`/`"danger"` without the `btn` base class, so Calibrate/Apply/Reset/Guess rendered as bare HTML buttons) and every run lived in modal-local state — closing the window orphaned the measurement and silently discarded its results, with no progress feedback and no guard against starting a second concurrent run. The training run now lives in renderer state (`trainState`) like the FLAC check and repair runs: `calibrate:run`/`calibrate:judge` gained an optional per-file `progress(done, total, note)` callback ([src/backend/calibrate.js](../src/backend/calibrate.js)), streamed over the worker bridge as a new `calibrate:progress` event (`PROGRESS_EVENTS` in main.js, allowlisted in preload.js), and both windows repaint from state — progress bar, buttons that disable/relabel while a run is active, retained corpus folders, judged tables, user labels and the drafted suggestion all survive close/reopen. The FLAC window's Train button circles while a measurement runs; buttons use the standard `btn` classes with Back navigation to the FLAC check. Covered by progress assertions in [test/calibrate.test.js](../test/calibrate.test.js) and a new ffmpeg-gated bridge test in [test/backend-worker.test.js](../test/backend-worker.test.js); 98/98 tests pass. BACKEND.md §9.5 and ARCHITECTURE.md (key flow, module map) updated.
 
 ## 8. For the next agent (updated 2026-11-26)
 
@@ -136,9 +137,14 @@ fixed (B1–B11, S1–S9, Q1–Q3, Q8, A1–A6 plus the later spectral wall-sign
 the §5.1 MusicBrainz album-metadata fetch is implemented; the FLAC Check
 window has since gained a background-run/progress/annotated-spectrogram
 overhaul with collapsible artist/album results, MP4-FLAC probing fixes
-(§7 above), the verify-then-adopt remux review flow (§7 above) and the
-Settings source manager (Q9, §7 above);
-**90/90 tests pass**; `npm audit` clean; the corpus harness
+(§7 above), the verify-then-adopt remux review flow (§7 above), the
+Settings source manager (Q9, §7 above) and the detector-training menu
+overhaul (§7 above);
+**98/98 tests pass**; `npm audit` shows 6 moderate advisories in the
+`electron-builder` **dev** chain (newly published `minimatch`
+GHSA-g3hv-75wg-m249 against the existing lockfile; the only offered fix
+is the breaking `electron-builder@25.1.0` downgrade, deliberately not
+taken — runtime dependencies are unaffected); the corpus harness
 (`node dev/spectral-validation/verify.js`) is green. What remains, in
 suggested order:
 

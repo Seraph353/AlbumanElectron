@@ -140,25 +140,30 @@ function calibrateFromFacts(fakes, reals, refs = [], builtin = fc.activeSpectral
   };
 }
 
-async function measure(files, cat, root, current) {
+async function measure(files, cat, root, current, onFile) {
   const out = [];
   for (const full of files.sort()) {
     const facts = await fc.spectralFacts(full, durationOf(full), 16);
     const base = { cat, path: full, rel: path.relative(root, full), measurable: !!facts };
-    if (!facts) { out.push({ ...base, rolloff_hz: null, wall_hz: null, wall_db: null, old: null, fresh: null }); continue; }
-    const e = { rolloff0: facts.rolloff_hz === 0, wall_hz: facts.wall_hz, wall_db: facts.wall_db };
-    out.push({
-      ...base, ...e,
-      rolloff_hz: facts.rolloff_hz, wall_hz: facts.wall_hz, wall_db: facts.wall_db,
-      old: fires(e, current.wallDb, current.edgeLimit),
-    });
+    if (!facts) { out.push({ ...base, rolloff_hz: null, wall_hz: null, wall_db: null, old: null, fresh: null }); }
+    else {
+      const e = { rolloff0: facts.rolloff_hz === 0, wall_hz: facts.wall_hz, wall_db: facts.wall_db };
+      out.push({
+        ...base, ...e,
+        rolloff_hz: facts.rolloff_hz, wall_hz: facts.wall_hz, wall_db: facts.wall_db,
+        old: fires(e, current.wallDb, current.edgeLimit),
+      });
+    }
+    if (onFile) { try { onFile(full); } catch {} }
   }
   return out;
 }
 
 // Orchestration for the calibration UI. dirs: { fakes, reals, ref? } —
-// folder paths already validated by the IPC trust boundary.
-async function calibrate(dirs) {
+// folder paths already validated by the IPC trust boundary. progress, if
+// given, is called once per measured file as (done, total, note) so the
+// GUI can show live state and keep the run when its window closes.
+async function calibrate(dirs, progress) {
   if (!fc.haveFfmpeg() || !fc.haveFfprobe()) throw new Error('ffmpeg and ffprobe are required for calibration');
   const { fakes: fakesDir, reals: realsDir, ref: refDir } = dirs || {};
   if (!fakesDir || !realsDir) throw new Error('fakes and reals folders are both required');
@@ -170,10 +175,16 @@ async function calibrate(dirs) {
   if (!realFiles.length) throw new Error(`no FLAC found under ${realsDir}`);
 
   const active = fc.activeSpectralProfile();
+  const total = fakeFiles.length + realFiles.length + refFiles.length;
+  let done = 0;
+  const tick = (cat, root) => (full) => {
+    done++;
+    if (progress) { try { progress(done, total, `${cat}: ${path.relative(root, full)}`); } catch {} }
+  };
   const [fakes, reals, refs] = [
-    await measure(fakeFiles, 'fake', fakesDir, active.effective),
-    await measure(realFiles, 'real', realsDir, active.effective),
-    await measure(refFiles, 'ref', refDir || realsDir, active.effective),
+    await measure(fakeFiles, 'fake', fakesDir, active.effective, tick('fake', fakesDir)),
+    await measure(realFiles, 'real', realsDir, active.effective, tick('real', realsDir)),
+    await measure(refFiles, 'ref', refDir || realsDir, active.effective, tick('ref', refDir || realsDir)),
   ];
   const usable = (list) => list.filter(f => f.measurable);
   const result = calibrateFromFacts(usable(fakes), usable(reals), usable(refs), active.builtin);
@@ -219,27 +230,31 @@ function underDir(p, dir) {
   } catch { return false; }
 }
 
-async function judgeFolder(dir) {
+async function judgeFolder(dir, progress) {
   if (!fc.haveFfmpeg() || !fc.haveFfprobe()) throw new Error('ffmpeg and ffprobe are required for calibration');
   const files = walk(dir).filter(f => fc.AUDIO_EXTENSIONS.includes(path.extname(f).toLowerCase()));
   if (!files.length) throw new Error(`no audio files found under ${dir}`);
   const active = fc.activeSpectralProfile();
   judged.clear();
   const out = [];
+  const total = files.length;
+  let done = 0;
   for (const full of files.sort()) {
     const rel = path.relative(dir, full);
     const facts = await fc.spectralFacts(full, durationOf(full), 16);
     if (!facts) {
       out.push({ path: full, rel, measurable: false, guess: null, wall_db: null, wall_hz: null, rolloff_hz: null });
-      continue;
+    } else {
+      const e = { rolloff0: facts.rolloff_hz === 0, wall_hz: facts.wall_hz, wall_db: facts.wall_db };
+      const guess = fires(e, active.effective.wallDb, active.effective.edgeLimit);
+      judged.set(full, { e, guess });
+      out.push({
+        path: full, rel, measurable: true, guess,
+        wall_db: facts.wall_db, wall_hz: facts.wall_hz, rolloff_hz: facts.rolloff_hz,
+      });
     }
-    const e = { rolloff0: facts.rolloff_hz === 0, wall_hz: facts.wall_hz, wall_db: facts.wall_db };
-    const guess = fires(e, active.effective.wallDb, active.effective.edgeLimit);
-    judged.set(full, { e, guess });
-    out.push({
-      path: full, rel, measurable: true, guess,
-      wall_db: facts.wall_db, wall_hz: facts.wall_hz, rolloff_hz: facts.rolloff_hz,
-    });
+    done++;
+    if (progress) { try { progress(done, total, rel); } catch {} }
   }
   log('Albuman.Calibrate', 'info', `judged ${out.length} file(s) under ${dir}`);
   return { dir, active: active.effective, files: out };

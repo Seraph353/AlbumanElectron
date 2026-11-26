@@ -4,11 +4,19 @@
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert');
 const { Worker } = require('worker_threads');
+const { spawnSync } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
 
 process.env.XDG_CONFIG_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'albuman-worker-test-'));
+
+// The calibration bridge test decodes real audio, so it needs ffmpeg.
+const haveFfmpeg = (() => {
+  const r = spawnSync('ffmpeg', ['-version'], { timeout: 5000 });
+  return !r.error && r.status === 0;
+})();
+const maybeIt = haveFfmpeg ? it : it.skip;
 
 let worker;
 let seq = 0;
@@ -124,6 +132,33 @@ describe('backend worker bridge', () => {
     assert.strictEqual(progress[0].total, 2);
     assert.ok(progress[0].path.endsWith('01.flac'));
     assert.ok('is_lossy' in progress[0] && 'needs_remux' in progress[0], 'flags for the results filters');
+  });
+
+  maybeIt('streams calibrate judge progress ahead of the final reply', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'albuman-wcal-'));
+    const gen = spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'anoisesrc=d=2:c=white:r=44100',
+      path.join(dir, '01.flac')], { timeout: 60000 });
+    assert.strictEqual(gen.status, 0, `ffmpeg failed: ${gen.stderr}`);
+    const id = ++seq;
+    const progress = [];
+    const reply = new Promise((resolve, reject) => {
+      const onMessage = (msg) => {
+        if (msg.id !== id) return;
+        if (msg.progress) { progress.push(msg.progress); return; }
+        worker.off('message', onMessage);
+        if (msg.ok) resolve(msg.result);
+        else reject(new Error(msg.error));
+      };
+      worker.on('message', onMessage);
+    });
+    worker.postMessage({ id, channel: 'calibrate:judge', args: [dir] });
+    const res = await reply;
+    assert.strictEqual(res.files.length, 1);
+    assert.strictEqual(res.files[0].measurable, true, 'white noise must be measurable');
+    assert.strictEqual(progress.length, 1, 'one progress event per measured file');
+    assert.strictEqual(progress[0].done, 1);
+    assert.strictEqual(progress[0].total, 1);
+    assert.ok(String(progress[0].note).endsWith('01.flac'), 'the note names the file being measured');
   });
 
   it('discards a declined remux copy through the bridge', async () => {

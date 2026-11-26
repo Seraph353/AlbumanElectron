@@ -90,8 +90,8 @@ const handlers = {
   // Settings reset: deletes every flaccheck_cache-*.json (no paths).
   'flaccheck:resetCache': () => backend.flaccache.resetCheckCaches(),
 
-  'calibrate:run': (dirs) => backend.calibrate.calibrate(dirs),
-  'calibrate:judge': (dir) => backend.calibrate.judgeFolder(dir),
+  'calibrate:run': (dirs, emit) => backend.calibrate.calibrate(dirs, (done, total, note) => emit({ done, total, note })),
+  'calibrate:judge': (dir, emit) => backend.calibrate.judgeFolder(dir, (done, total, note) => emit({ done, total, note })),
   'calibrate:learn': (dir, labels) => backend.calibrate.learnFromCorrections(dir, labels),
   'calibrate:profile': () => backend.flaccheck.activeSpectralProfile(),
   'calibrate:save': (suggestion, stats) => backend.calibrate.saveLearned(suggestion, stats),

@@ -22,7 +22,7 @@ const channels = [
 ];
 
 // main → renderer event channels (streamed updates, not request/reply)
-const eventChannels = ['flaccheck:progress', 'repair:progress'];
+const eventChannels = ['flaccheck:progress', 'repair:progress', 'calibrate:progress'];
 
 contextBridge.exposeInMainWorld('albuman', {
   invoke: (channel, ...args) => {

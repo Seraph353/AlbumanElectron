@@ -1579,7 +1579,13 @@ window): the user presents three folders — fakes (FLAC/WAV), genuine
 FLACs, and optional reference MP3s (a sensitivity check, never scored).
 Every file is decoded once (`spectralFacts`, 16 windows); the measured
 facts (`rolloff_hz`, `wall_hz`, `wall_db`) are independent of the decision
-thresholds, so the full parameter sweep is free afterwards. The search
+thresholds, so the full parameter sweep is free afterwards. Both
+measuring entry points (`calibrate`, `judgeFolder`) accept an optional
+`progress(done, total, note)` callback — one call per decoded file
+(note `"<cat>: <rel>"` for the corpus run, the file's relative path for
+a guess), callback errors swallowed — which the worker bridge forwards
+as the `calibrate:progress` event so the GUI can show live state and
+keep the run when its window is closed. The search
 grid-spans `wallDb` −24…−6 dB (0.5 steps) × `edgeLimit` 18000–21600 Hz
 (200 Hz steps) and picks, in order: feasible candidates (every fake
 fires, no genuine does) first; then the widest genuine safety margin

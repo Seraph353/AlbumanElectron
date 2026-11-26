@@ -75,10 +75,10 @@ All channels return the same envelope: `{ok: true, result}` or
 
 | Module | Lines | Responsibility |
 |---|---|---|
-| `main.js` | 273 | Window, dialogs, trust checks, worker bridge, main-side channels |
-| `preload.js` | 28 | Channel allowlist; the only renderer↔main seam |
+| `main.js` | 348 | Window, dialogs, trust checks, worker bridge, main-side channels |
+| `preload.js` | 38 | Channel allowlist; the only renderer↔main seam |
 | `src/trust.js` | 31 | Library-root/dialog-path tracking and path checks |
-| `src/backend-worker.js` | 124 | Worker entry: channel → backend function dispatch, base64 conversions, per-channel progress streaming |
+| `src/backend-worker.js` | 126 | Worker entry: channel → backend function dispatch, base64 conversions, per-channel progress streaming |
 | `src/backend/util.js` | 91 | Config dir, atomic `settings.json` (merge-safe), rotating log |
 | `src/backend/library.js` | 400 | Scan `<root>/<Artist>/<Album>/`, per-root cache v4, incremental rescan, canonical `.lrc` path |
 | `src/backend/tags.js` | 1191 | 22-field abstraction over 4 tag formats, ID3 splicer, backups |
@@ -94,7 +94,7 @@ All channels return the same envelope: `{ok: true, result}` or
 | `src/backend/remux.js` | 170 | Lossless remux planning/execution with MD5 verification |
 | `src/backend/changes.js` | 180 | Change-log drafting from filesystem snapshots |
 | `src/backend/mm.js` | 19 | Lazy ESM loader for music-metadata |
-| `renderer/renderer.js` | 1182 | All UI (tabs, modals, tree, editors, detector training) |
+| `renderer/renderer.js` | 2426 | All UI (tabs, modals, tree, editors, detector training) |
 | `cli/flaccheck.js`, `cli/changes.js` | 126 | Standalone CLI over the same backend |
 
 ## Data model
@@ -197,7 +197,13 @@ worth knowing:
   into the same search (cached evidence, no re-decode);
   `calibrate:save` persists the learned profile (applied
   immediately in the worker), `calibrate:reset` returns to the shipped
-  defaults. Nothing changes until the user applies a result.
+  defaults. Nothing changes until the user applies a result. Both
+  measuring runs stream per-file `calibrate:progress` events and live
+  in renderer state (`trainState`), so closing the training window keeps
+  the run — the status bar and the FLAC window's Train button show the
+  live state, and reopening repaints progress, tables, user labels and
+  the drafted suggestion; the windows are state-driven, with buttons that
+  disable and relabel while a run is active.
 
 ## Conventions
 

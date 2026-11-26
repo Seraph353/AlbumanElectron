@@ -61,8 +61,10 @@ behavioural spec it implements is [BACKEND.md](docs/BACKEND.md).
   ("Train detector…") and it learns the thresholds that separate them —
   or point it at an unlabeled folder you know the truth about
   ("Guess & correct…"), fix the rows it gets wrong, and let your
-  corrections do the training. The shipped defaults always remain the
-  fallback.
+  corrections do the training. Measurements run in the background with
+  live per-file progress — closing the training window does not cancel
+  them, and reopening shows the ongoing run and its results. The shipped
+  defaults always remain the fallback.
   Check results are cached per folder (size+mtime snapshot, like the
   library cache): the first check is the slow one, later checks re-probe
   only new or changed files — a cached deep+verify report also answers
