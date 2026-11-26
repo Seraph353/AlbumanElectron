@@ -983,11 +983,12 @@ async function openRestore() {
 // ---------- settings ----------
 async function openSettings() {
   const s = await api('settings:get');
-  const m = modal(`<h3>Lyrics & Art Sources</h3>
+  const m = modal(`<h3>Settings</h3>
     <label>Lyrics order (comma-separated ids)</label><input id="s-lyr" style="width:100%" value="${esc((s.lyrics_sources || ['lrclib', 'genius']).join(','))}">
     <label>Album art order</label><input id="s-alb" style="width:100%" value="${esc((s.album_art_sources || ['musicbrainz', 'itunes', 'lastfm', 'bandcamp']).join(','))}">
     <label>Artist art order</label><input id="s-art" style="width:100%" value="${esc((s.artist_art_sources || ['wikipedia', 'bandcamp', 'itunes', 'deezer', 'lastfm']).join(','))}">
     <label><input id="s-choose" type="checkbox" ${s.choose_mode ? 'checked' : ''}> Choose mode (pick per source)</label>
+    <label><input id="s-remux-backup" type="checkbox" ${s.remux_keep_backup ? 'checked' : ''}> Keep remux backups (preserve originals replaced by remuxes as *.container-backup)</label>
     <div class="row"><button id="m-ok" class="primary">Save</button><button id="m-cancel">Cancel</button></div>`);
   m.querySelector('#m-cancel').onclick = closeModal;
   m.querySelector('#m-ok').onclick = async () => {
@@ -997,6 +998,7 @@ async function openSettings() {
       album_art_sources: split(m.querySelector('#s-alb').value),
       artist_art_sources: split(m.querySelector('#s-art').value),
       choose_mode: m.querySelector('#s-choose').checked,
+      remux_keep_backup: m.querySelector('#s-remux-backup').checked,
     };
     try { state.settings = await api('settings:merge', patch); } catch {}
     closeModal(); status('Settings saved.');
@@ -1296,6 +1298,7 @@ function renderFlacRemuxView(progressNote) {
     }
     return `<span class="f-verify warn">${esc(r.verify_message || 'decodes cleanly (decoded-MD5 comparison unavailable)')}</span>`;
   };
+  const keepBackup = !!(state.settings && state.settings.remux_keep_backup);
   let html = `<h4>Remux review <span class="muted">(${rows.filter(r => r.ok).length} of ${rows.length} remuxed)</span></h4>`;
   if (progressNote) html += `<div class="muted">${esc(progressNote)}</div>`;
   html += '<ul class="f-remux-list">' + rows.map(r => `
@@ -1303,7 +1306,9 @@ function renderFlacRemuxView(progressNote) {
       <div class="f-remux-head"><b title="${esc(r.source)}">${esc(r.name)}</b>${chip(r)}</div>
       <div class="muted">${fmtBytes(r.source_size)} → ${fmtBytes(r.target_size)}${r.target ? ` · ${esc(r.target)}` : ''}</div>
       ${verifyLine(r)}
-      ${r.adopted === true ? '<span class="f-verify ok">the original is kept beside it as *.container-backup</span>' : ''}
+      ${r.adopted === true ? (keepBackup
+        ? '<span class="f-verify ok">the original is kept beside it as *.container-backup</span>'
+        : '<span class="f-verify ok">the original was replaced; no backup kept</span>') : ''}
       ${r.adopted === false ? `<span class="f-verify bad">${esc(r.note)}</span>` : ''}
     </li>`).join('') + '</ul>';
   const pending = rows.filter(r => r.ok && r.adopted === null && !r.discarded);
@@ -1312,7 +1317,9 @@ function renderFlacRemuxView(progressNote) {
       <button id="f-adopt" class="btn primary">Replace originals with remuxes</button>
       <button id="f-discard" class="btn ghost">Discard remuxed copies</button>
     </div>
-    <div class="muted">Replacing keeps each original file name; the old file is kept as &lt;name&gt;.container-backup.</div>`;
+    <div class="muted">Replacing keeps each original file name; ${keepBackup
+      ? 'the old file is kept as &lt;name&gt;.container-backup.'
+      : 'the old file is deleted once the swap succeeds (enable “Keep remux backups” in Settings to preserve it).'}</div>`;
   }
   view.innerHTML = html;
   const adopt = view.querySelector('#f-adopt');
@@ -1323,18 +1330,19 @@ function renderFlacRemuxView(progressNote) {
 async function runFlacAdopt() {
   const rows = flacRemux.rows.filter(r => r.ok && r.adopted === null && !r.discarded);
   if (!rows.length) return;
-  if (!confirm(`Replace ${rows.length} original file(s) with their verified remuxes? Each original keeps its name and is preserved as <name>.container-backup.`)) return;
+  const keepBackup = !!(state.settings && state.settings.remux_keep_backup);
+  if (!confirm(`Replace ${rows.length} original file(s) with their verified remuxes? Each original keeps its name${keepBackup ? ' and is preserved as <name>.container-backup' : ' and is then deleted — no backup is kept'}.`)) return;
   const adopted = [];
   for (const r of rows) {
     renderFlacRemuxView(`Replacing ${r.name}…`);
-    const res = await api('remux:adopt', r.source, r.target, {}).catch(e => ({ ok: false, message: String((e && e.message) || e) }));
+    const res = await api('remux:adopt', r.source, r.target, { keepBackup }).catch(e => ({ ok: false, message: String((e && e.message) || e) }));
     r.adopted = !!(res && res.ok);
     r.note = (res && res.message) || '';
     if (r.adopted) adopted.push(r);
     renderFlacRemuxView();
   }
   if (adopted.length) await refreshFlacAfterRemux(adopted);
-  status(`FLAC remux: ${adopted.length} file(s) replaced with native FLAC — originals kept as *.container-backup.`);
+  status(`FLAC remux: ${adopted.length} file(s) replaced with native FLAC${keepBackup ? ' — originals kept as *.container-backup.' : '.'}`);
 }
 async function runFlacDiscard() {
   const rows = flacRemux.rows.filter(r => r.ok && r.adopted === null && !r.discarded);

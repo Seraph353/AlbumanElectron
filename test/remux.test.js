@@ -70,6 +70,23 @@ describe('remux review flow (synthetic files)', () => {
     assert.strictEqual(a, b, 'the adopted audio must be bit-identical to the original');
   });
 
+  maybeIt('adopts without keeping a backup when keepBackup is false', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'albuman-rmx-'));
+    const wrapped = makeWrapped(dir);
+    const plan = await remux.planRemux(wrapped, {});
+    assert.strictEqual((await remux.runRemux(plan, {})).ok, true);
+    const backup = wrapped + remux.BACKUP_SUFFIX;
+    const r = remux.adoptRemux(wrapped, plan.target, { keepBackup: false });
+    assert.strictEqual(r.ok, true, r.message);
+    assert.strictEqual(r.replaced, true);
+    assert.strictEqual(r.backup, null, 'no backup may be reported');
+    assert.ok(fs.existsSync(wrapped), 'the original name must now hold the remux');
+    assert.ok(!fs.existsSync(backup), 'no backup file may be left behind');
+    assert.ok(!fs.existsSync(plan.target), 'the sidecar must be gone');
+    const rep = await fc.probe(wrapped);
+    assert.strictEqual(rep.native_flac, true, 'the adopted file is a native FLAC');
+  });
+
   maybeIt('refuses to adopt a missing, undecodable or self candidate', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'albuman-rmx-'));
     const wrapped = makeWrapped(dir);

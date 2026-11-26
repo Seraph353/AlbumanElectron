@@ -116,7 +116,7 @@ with “create parents as needed, no error if exists”; ignore creation errors.
 
 | Path | Format / behaviour |
 |---|---|
-| `settings.json` | JSON object. Known keys: `last_root` (string path), window geometry/zoom, sash fractions, `lyrics_sources`/`album_art_sources`/`artist_art_sources` (ordered string id lists), `custom_sources` (array of objects), `choose_mode` (boolean). Load returns `{}` on missing file, parse error, or non-object JSON. Save overwrites with indented (2-space) UTF-8 JSON; swallow errors. Re-read from disk on every access — no in-process cache. |
+| `settings.json` | JSON object. Known keys: `last_root` (string path), window geometry/zoom, sash fractions, `lyrics_sources`/`album_art_sources`/`artist_art_sources` (ordered string id lists), `custom_sources` (array of objects), `choose_mode` (boolean), `remux_keep_backup` (boolean, default false — GUI preference: whether adopting a remux preserves the replaced original as `*.container-backup`; the backend default of `adopt_remux` stays `keep_backup=true`). Load returns `{}` on missing file, parse error, or non-object JSON. Save overwrites with indented (2-space) UTF-8 JSON; swallow errors. Re-read from disk on every access — no in-process cache. |
 | `library_cache.json` | See §3. Single slot, one library. |
 | `instrumentals.json` | `{"entries": {"<artist\|title>": {"title":…, "artist":…}}}`. Key = `lowercase(trim(artist)) + "\|" + lowercase(trim(title))` (artist first, original-case values preserved). See §6. |
 | `backups/<YYYYmmdd-HHMMSS>[-N]/` + `manifest.json` | File copies mirroring library tree + `{relative-path: absolute-source-path}` manifest. Keep max 5 sessions (delete oldest by name, newest-first sort). See §4.8. |
@@ -1676,7 +1676,10 @@ audio.
   `could not replace <name>: <error>`; copy permission bits from the backup;
   drop the backup when `keep_backup` is false. Success →
   `<name> is now the remuxed native FLAC[ (original kept as <backup-name>)]`,
-  `replaced=true`.
+  `replaced=true`. The GUI's review panel passes the `remux_keep_backup`
+  setting (default false — the user accepted the swap, so the replaced
+  original is deleted once the rename succeeds); the CLI and the backend
+  default keep the backup.
 - `discard_remux(source, candidate)` → `{ok, message}`: delete a remux copy
   the user declined to adopt; refuse when the candidate is the source itself
   (`refusing to discard the original file`) or no longer exists

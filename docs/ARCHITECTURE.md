@@ -171,7 +171,11 @@ worth knowing:
 - **FLAC check/remux**: `flaccheck:checkPaths` reports per file;
   `remux:plan` refuses anything that would hide a lossy source;
   `remux:run` stream-copies, verifies decode + decoded MD5, then publishes
-  atomically (in-place keeps `<name>.container-backup`).
+  atomically (in-place keeps `<name>.container-backup`). The review panel
+  then adopts (`remux:adopt`) or discards (`remux:discard`) each copy;
+  adopt keeps `<name>.container-backup` only when the `remux_keep_backup`
+  setting is on (default off — the accepted swap deletes the replaced
+  original; the rename staging still makes the swap itself reversible).
 - **Detector training**: `calibrate:run` measures the user's labeled
   fakes/genuine/reference folders and grid-searches the two decision
   thresholds; `calibrate:judge` guesses an unlabeled folder with the

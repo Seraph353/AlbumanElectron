@@ -46,8 +46,9 @@ behavioural spec it implements is [BACKEND.md](docs/BACKEND.md).
   and collapse-all/expand-all for navigating large libraries. Remuxing
   writes verified native-FLAC copies beside the originals and shows a
   review panel (sizes, decoded-MD5 comparison against the source); only
-  then can you replace the originals under their own names — the old
-  files are preserved as `*.container-backup` — or discard the copies.
+  then can you replace the originals under their own names — by default
+  the old files are deleted once the verified swap succeeds (a Settings
+  option preserves them as `*.container-backup`) — or discard the copies.
   The detector ships with tuned defaults and can also be **trained**:
   present your own labeled fakes/genuine files in the app
   ("Train detector…") and it learns the thresholds that separate them —
@@ -120,7 +121,7 @@ stream-copies (never re-encodes) and verifies the result before publishing.
 
 | File | Purpose |
 |---|---|
-| `settings.json` | last library root, source order, choose mode (written atomically) |
+| `settings.json` | last library root, source order, choose mode, remux-backup option (written atomically) |
 | `library_cache-<hash>.json` | one scan cache per library root (version 4: global + per-album signatures) — each root reloads instantly between starts; a legacy single `library_cache.json` is migrated on first save |
 | `instrumentals.json` | instrumental database (`artist|title` keys) |
 | `backups/` | pre-write file-copy backup sessions (5 kept) |
@@ -144,7 +145,7 @@ stream-copies (never re-encodes) and verifies the result before publishing.
 npm test
 ```
 
-87 tests: tag vocabulary and ID3 splicing, library parsing, cache round-trip
+88 tests: tag vocabulary and ID3 splicing, library parsing, cache round-trips
 and incremental rescan, backup/restore, the backend worker bridge, the IPC
 trust boundary, the FLAC spectrogram/spectral heuristic, and detector
 calibration (threshold search, profile persistence and fallback). ffmpeg-dependent
