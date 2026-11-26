@@ -160,3 +160,23 @@ suggested order:
 5. **Do not** re-tune the spectral thresholds: `05 - Basin.wav` missing at
    −15.2 dB vs the −15.5 cut is a documented borderline
    (`SPECTRAL_RESEARCH.md §11`), not a regression.
+6. **Known-benign stderr noise (investigated 2026-11-26, do not chase)**:
+   `npm start` on Linux occasionally prints Chromium-level `ERROR:` lines
+   that are upstream noise, not app bugs:
+   - `Frame latency is negative: -0.0x ms`
+     (`components/viz/service/display/display.cc`) — the compositor's
+     frame-latency accounting sees sub-millisecond clock jitter between a
+     frame's nominal timestamp and its swap start (`swap_start -
+     frame_time_` goes slightly negative), so it logs and skips that
+     frame's latency sample. Expected under the forced SwiftShader
+     software-compositing path in `main.js`, where frame pacing is
+     irregular; harmless either way.
+   - `GLib-GObject: ... instance '0x...' has no handler with id 'NNN'`
+     (`content/browser/browser_main_loop.cc`) — Chromium's
+     `SetUpGLibLogHandler()` forwards GTK/GLib runtime warnings into its
+     own `LOG(ERROR)`. This one is a signal-handler disconnect race
+     inside Chromium's own GTK integration (native dialogs, window
+     state, clipboard), reported in Electron apps on Linux for years.
+   Neither affects behaviour. Suppressing them would require
+   `--log-level=3`, which would also hide genuine errors, so they are
+   left as-is.
