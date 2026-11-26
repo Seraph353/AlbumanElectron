@@ -171,6 +171,23 @@ legacy `libcrypt.so.1`, which recent Fedora no longer ships by default.
 Install it once with `sudo dnf install libxcrypt-compat` (or extract the RPM
 somewhere and point `LD_LIBRARY_PATH` at it).
 
+## Releasing
+
+A release is just a git tag — CI does the rest. Tags must be created
+locally before they can be pushed (`git push origin v1.0.1` errors with
+`src refspec ... does not match any` if the tag doesn't exist yet):
+
+```sh
+npm version patch       # bumps package.json, commits, and tags vX.Y.Z
+                        # (use minor / major for bigger jumps)
+git push origin master vX.Y.Z
+```
+
+The tag workflow runs the tests, builds the Linux packages, and publishes
+them to a GitHub Release named "Albuman vX.Y.Z" with generated notes; the
+repo home then shows the release in its Releases sidebar. Moving an
+already-pushed tag requires `git push --force origin vX.Y.Z`.
+
 CI (`.github/workflows/build.yml`) runs the tests and builds all three
 artifacts on every push; pushing a `v*` tag publishes a GitHub Release with
 them. The icon at `build/icon.png` is a placeholder — replace when
