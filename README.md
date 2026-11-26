@@ -173,20 +173,32 @@ somewhere and point `LD_LIBRARY_PATH` at it).
 
 ## Releasing
 
-A release is just a git tag — CI does the rest. Tags must be created
-locally before they can be pushed (`git push origin v1.0.1` errors with
-`src refspec ... does not match any` if the tag doesn't exist yet):
+Releases are built **locally** — CI only runs the tests and verifies the
+packages still build (as workflow artifacts). To publish a release:
 
 ```sh
 npm version patch       # bumps package.json, commits, and tags vX.Y.Z
                         # (use minor / major for bigger jumps)
-git push origin master vX.Y.Z
+npm run dist -- --publish never   # AppImage + deb + rpm into dist/
+git push origin master vX.Y.Z     # CI validates; it does not publish
 ```
 
-The tag workflow runs the tests, builds the Linux packages, and publishes
-them to a GitHub Release named "Albuman vX.Y.Z" with generated notes; the
-repo home then shows the release in its Releases sidebar. Moving an
-already-pushed tag requires `git push --force origin vX.Y.Z`.
+Then attach the local packages to the tag on github.com: **Releases →
+Draft a new release → choose the tag → upload `dist/*.AppImage`,
+`dist/*.deb`, `dist/*.rpm` → Publish**. The repo home then shows the
+release in its Releases sidebar.
+
+To skip the web UI, give electron-builder a token with write access
+(fine-grained PAT, *Contents: read & write*) and let it publish the
+release and upload the packages in one step:
+
+```sh
+GH_TOKEN=<pat> npm run dist -- --publish always
+```
+
+Notes: on Fedora, deb/rpm need `sudo dnf install libxcrypt-compat`
+first (see the note above); moving an already-pushed tag requires
+`git push --force origin vX.Y.Z`.
 
 CI (`.github/workflows/build.yml`) runs the tests and builds all three
 artifacts on every push; pushing a `v*` tag publishes a GitHub Release with
