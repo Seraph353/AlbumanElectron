@@ -97,6 +97,11 @@ function backendWorkerInstance() {
   if (backendWorker) return backendWorker;
   backendWorker = new Worker(path.join(__dirname, 'src', 'backend-worker.js'));
   backendWorker.on('message', (msg) => {
+    // streamed progress update (same call id, final reply still pending)
+    if (msg && msg.progress) {
+      if (mainWindow) mainWindow.webContents.send('flaccheck:progress', msg.progress);
+      return;
+    }
     const p = pendingWorkerCalls.get(msg.id);
     if (!p) return;
     pendingWorkerCalls.delete(msg.id);

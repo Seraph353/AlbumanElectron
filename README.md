@@ -29,6 +29,17 @@ behavioural spec it implements is [BACKEND.md](BACKEND.md).
 - **FLAC check & remux**: identify the real container/codec of a file,
   verify (`flac -t` / decoded MD5), detect lossy sources by spectral shape
   (`--deep`), and losslessly remux FLAC-in-MP4 etc. into native FLAC.
+  In the app a check keeps running in the background after you close the
+  FLAC Check window: the toolbar button shows a circling outline while it
+  runs, then turns green (no issues) or red (issues found) with the
+  verdict. The window streams live per-file progress (progress bar and
+  results as they arrive), and clicking a track opens a detail view with
+  an annotated spectrogram — the suspected cutoff frequency is marked on
+  the image and a plain-language verdict explains why the track does or
+  does not look like a fake. Results are grouped collapsibly by artist
+  and album (following the `<Artist>/<Album>/` layout), with status
+  filter chips (issues / bad / lossy / needs remux), a file-name search,
+  and collapse-all/expand-all for navigating large libraries.
   The detector ships with tuned defaults and can also be **trained**:
   present your own labeled fakes/genuine files in the app
   ("Train detector…") and it learns the thresholds that separate them —

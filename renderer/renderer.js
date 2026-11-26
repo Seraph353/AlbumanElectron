@@ -1003,6 +1003,346 @@ async function openSettings() {
   };
 }
 
+// ---------- FLAC check state ----------
+// A run lives here rather than in the modal so it keeps going when the
+// window is closed; the toolbar button shows progress and the verdict.
+const flacCheck = { running: false, dir: '', verify: false, deep: false, done: 0, total: 0, reports: [], summary: null, error: '', tally: { all: 0, issues: 0, bad: 0, lossy: 0, remux: 0 } };
+let flacModal = null; // live FLAC window element; stale once disconnected
+
+function flacHasIssues(sum) {
+  return !!sum && (sum.bad + sum.suspect + sum.need_remux + sum.lossy) > 0;
+}
+function flacSummaryLine(sum) {
+  return `scanned ${sum.scanned}: ${sum.bad} bad, ${sum.suspect} suspect, ${sum.need_remux} need remux, ${sum.lossy} lossy`;
+}
+function refreshFlacButton() {
+  const b = $('btn-flac');
+  b.classList.remove('flac-running', 'flac-ok', 'flac-bad');
+  if (flacCheck.running) b.classList.add('flac-running');
+  else if (flacCheck.error) b.classList.add('flac-bad');
+  else if (flacCheck.summary) b.classList.add(flacHasIssues(flacCheck.summary) ? 'flac-bad' : 'flac-ok');
+}
+// ---------- FLAC results view: status filter + artist/album tree ----------
+const flacView = { filter: 'all', query: '', collapsed: new Set() };
+const flacGroupTally = new Map(); // group key -> { files, issues }
+const FLAC_FILTERS = [
+  ['all', 'All'], ['issues', 'Issues'], ['bad', 'Bad'], ['lossy', 'Lossy'], ['remux', 'Needs remux'],
+];
+
+function flacIsIssue(r) {
+  return r.status === 'warning' || r.status === 'error' || !!r.is_lossy || !!r.needs_remux;
+}
+function flacReportMatches(r) {
+  if (flacView.query && !String(r.path).toLowerCase().includes(flacView.query.toLowerCase())) return false;
+  switch (flacView.filter) {
+    case 'issues': return flacIsIssue(r);
+    case 'bad': return r.status === 'error';
+    case 'lossy': return !!r.is_lossy;
+    case 'remux': return !!r.needs_remux;
+    default: return true;
+  }
+}
+// Path relative to the scanned folder: the <Artist>/<Album>/track layout
+// gives the grouping (best effort for arbitrarily chosen folders).
+function flacRelParts(filePath) {
+  const norm = (s) => String(s).replace(/\\/g, '/');
+  let rel = norm(filePath);
+  const root = norm(flacCheck.dir || '').replace(/\/+$/, '');
+  if (root && rel.startsWith(root + '/')) rel = rel.slice(root.length + 1);
+  return rel.split('/');
+}
+function flacGrouping(r) {
+  const parts = flacRelParts(r.path);
+  if (parts.length >= 3) return { artist: parts[0], album: parts[1] };
+  if (parts.length === 2) return { artist: parts[0], album: null };
+  return { artist: null, album: null };
+}
+function flacFileRow(r, level) {
+  const div = document.createElement('div');
+  div.className = 'f-row lvl' + level;
+  div.innerHTML = `<span class="st sev-${esc(r.status || 'info')}">${esc(r.status || 'info')}</span>` +
+    `<span class="f-name" title="${esc(r.path)}">${esc(String(r.path).split(/[\\/]/).slice(-1))}</span>` +
+    `<span class="what">${esc((r.container_label || '') + ' / ' + (r.codec_label || ''))}</span>`;
+  div.onclick = () => showFlacDetail(r.path);
+  return div;
+}
+function flacGroupEl(name, key, sub) {
+  const g = document.createElement('div');
+  g.className = 'f-group' + (sub ? ' sub' : '') + (flacView.collapsed.has(key) ? '' : ' open');
+  g.dataset.key = key;
+  const head = document.createElement('div');
+  head.className = 'f-group-head';
+  head.innerHTML = `<span class="arrow"></span><b>${esc(name)}</b><span class="muted g-count"></span>`;
+  head.onclick = () => {
+    g.classList.toggle('open');
+    if (g.classList.contains('open')) flacView.collapsed.delete(key);
+    else flacView.collapsed.add(key);
+  };
+  const body = document.createElement('div');
+  body.className = 'f-group-body';
+  g.append(head, body);
+  return g;
+}
+function flacBumpGroup(key, issue) {
+  const t = flacGroupTally.get(key) || { files: 0, issues: 0 };
+  t.files++;
+  if (issue) t.issues++;
+  flacGroupTally.set(key, t);
+}
+function flacGroupBadge(key) {
+  if (!flacModal || !flacModal.isConnected) return;
+  const el = flacModal.querySelector(`.f-group[data-key="${CSS.escape(key)}"] .g-count`);
+  if (!el) return;
+  const t = flacGroupTally.get(key) || { files: 0, issues: 0 };
+  el.textContent = `${t.files} file${t.files === 1 ? '' : 's'} · ${t.issues ? `${t.issues} issue${t.issues === 1 ? '' : 's'}` : 'clean'}`;
+}
+// Full rebuild of the grouped tree from the current reports + view state.
+function buildFlacTree() {
+  if (!flacModal || !flacModal.isConnected) return;
+  const tree = flacModal.querySelector('#f-tree');
+  if (!tree) return;
+  flacGroupTally.clear();
+  tree.innerHTML = '';
+  const artists = new Map();
+  const loose = [];
+  for (const r of flacCheck.reports) {
+    if (!flacReportMatches(r)) continue;
+    const g = flacGrouping(r);
+    if (!g.artist) { loose.push(r); continue; }
+    let a = artists.get(g.artist);
+    if (!a) { a = { albums: new Map(), loose: [] }; artists.set(g.artist, a); }
+    if (g.album) {
+      let al = a.albums.get(g.album);
+      if (!al) { al = []; a.albums.set(g.album, al); }
+      al.push(r);
+    } else a.loose.push(r);
+  }
+  for (const r of loose) tree.appendChild(flacFileRow(r, 0));
+  for (const [artist, a] of artists) {
+    const ag = flacGroupEl(artist, artist, false);
+    tree.appendChild(ag);
+    const agBody = ag.querySelector('.f-group-body');
+    for (const r of a.loose) {
+      flacBumpGroup(artist, flacIsIssue(r));
+      agBody.appendChild(flacFileRow(r, 1));
+    }
+    for (const [album, files] of a.albums) {
+      const akey = artist + '/' + album;
+      const al = flacGroupEl(album, akey, true);
+      agBody.appendChild(al);
+      const alBody = al.querySelector('.f-group-body');
+      for (const r of files) {
+        flacBumpGroup(artist, flacIsIssue(r));
+        flacBumpGroup(akey, flacIsIssue(r));
+        alBody.appendChild(flacFileRow(r, 2));
+      }
+      flacGroupBadge(akey);
+    }
+    flacGroupBadge(artist);
+  }
+  if (!tree.children.length) tree.innerHTML = '<div class="f-empty">no files match the current filter</div>';
+}
+// Live append (files arrive sorted, so new groups always belong at the end).
+function appendFlacReport(r) {
+  flacCheck.reports.push(r);
+  flacTallyAdd(r);
+  updateFlacChips();
+  if (!flacModal || !flacModal.isConnected || !flacReportMatches(r)) return;
+  const tree = flacModal.querySelector('#f-tree');
+  if (!tree) return;
+  const empty = tree.querySelector('.f-empty');
+  if (empty) empty.remove();
+  const g = flacGrouping(r);
+  const issue = flacIsIssue(r);
+  if (!g.artist) { tree.appendChild(flacFileRow(r, 0)); return; }
+  let ag = tree.querySelector(`.f-group[data-key="${CSS.escape(g.artist)}"]`);
+  if (!ag) { ag = flacGroupEl(g.artist, g.artist, false); tree.appendChild(ag); }
+  flacBumpGroup(g.artist, issue);
+  flacGroupBadge(g.artist);
+  if (!g.album) { ag.querySelector('.f-group-body').appendChild(flacFileRow(r, 1)); return; }
+  const akey = g.artist + '/' + g.album;
+  let al = ag.querySelector(`.f-group[data-key="${CSS.escape(akey)}"]`);
+  if (!al) { al = flacGroupEl(g.album, akey, true); ag.querySelector('.f-group-body').appendChild(al); }
+  flacBumpGroup(akey, issue);
+  flacGroupBadge(akey);
+  al.querySelector('.f-group-body').appendChild(flacFileRow(r, 2));
+}
+function flacTallyAdd(r) {
+  const t = flacCheck.tally;
+  t.all++;
+  if (flacIsIssue(r)) t.issues++;
+  if (r.status === 'error') t.bad++;
+  if (r.is_lossy) t.lossy++;
+  if (r.needs_remux) t.remux++;
+}
+function flacTallyReset() {
+  flacCheck.tally = { all: 0, issues: 0, bad: 0, lossy: 0, remux: 0 };
+  flacGroupTally.clear();
+}
+function updateFlacChips() {
+  if (!flacModal || !flacModal.isConnected) return;
+  for (const btn of flacModal.querySelectorAll('.f-filter')) {
+    const span = btn.querySelector('.n');
+    if (span) span.textContent = `(${flacCheck.tally[btn.dataset.filter] || 0})`;
+    btn.classList.toggle('on', btn.dataset.filter === flacView.filter);
+  }
+}
+function setFlacProgress(visible) {
+  const prog = flacModal && flacModal.querySelector('#f-progress');
+  if (!prog) return;
+  prog.hidden = !visible;
+  if (!visible) return;
+  const fill = prog.querySelector('#f-bar-fill');
+  if (fill) fill.style.width = flacCheck.total ? `${Math.round(100 * flacCheck.done / flacCheck.total)}%` : '0%';
+  const txt = prog.querySelector('#f-progress-text');
+  if (txt) txt.textContent = flacCheck.total ? `${flacCheck.done} / ${flacCheck.total} files` : 'scanning…';
+}
+// Repaint the open FLAC window (if any) from the current check state.
+function renderFlacResults() {
+  if (!flacModal || !flacModal.isConnected) return;
+  const tree = flacModal.querySelector('#f-tree');
+  const reportEl = flacModal.querySelector('#f-report');
+  const detail = flacModal.querySelector('#f-detail');
+  const run = flacModal.querySelector('#f-run');
+  run.disabled = flacCheck.running;
+  run.textContent = flacCheck.running ? 'Checking…' : 'Check';
+  if (tree) tree.innerHTML = '';
+  if (detail) detail.innerHTML = '';
+  if (flacCheck.running) {
+    const counts = flacCheck.total ? ` — ${flacCheck.done}/${flacCheck.total} files` : '';
+    reportEl.textContent = `Checking ${flacCheck.dir}${counts} — the check keeps running if you close this window.`;
+    setFlacProgress(true);
+    updateFlacChips();
+    return;
+  }
+  setFlacProgress(false);
+  updateFlacChips();
+  if (flacCheck.error) { reportEl.textContent = `check failed: ${flacCheck.error}`; return; }
+  if (!flacCheck.summary) { reportEl.textContent = 'Pick Check to scan the chosen folder.'; return; }
+  buildFlacTree();
+  reportEl.textContent = flacSummaryLine(flacCheck.summary);
+}
+// Live per-file progress streamed from the backend worker via main.
+function onFlacProgress(p) {
+  if (!flacCheck.running || !p) return;
+  flacCheck.done = p.done || 0;
+  flacCheck.total = p.total || 0;
+  status(`FLAC check ${flacCheck.done}/${flacCheck.total || '?'}…`);
+  if (p.path) {
+    appendFlacReport({
+      path: p.path, status: p.status,
+      container_label: p.container_label, codec_label: p.codec_label,
+      is_lossy: !!p.is_lossy, needs_remux: !!p.needs_remux,
+    });
+  }
+  if (!flacModal || !flacModal.isConnected) return;
+  setFlacProgress(true);
+  const reportEl = flacModal.querySelector('#f-report');
+  if (reportEl) reportEl.textContent = `Checking ${flacCheck.dir} — ${flacCheck.done}/${flacCheck.total} files…`;
+}
+if (window.albuman && typeof window.albuman.on === 'function') {
+  window.albuman.on('flaccheck:progress', (p) => onFlacProgress(p));
+}
+async function runFlacCheck(dir, verify, deep) {
+  if (flacCheck.running) return;
+  Object.assign(flacCheck, { running: true, dir, verify, deep, reports: [], summary: null, error: '' });
+  flacTallyReset();
+  refreshFlacButton();
+  renderFlacResults();
+  status(`FLAC check running on ${dir}…`);
+  try {
+    const sum = await api('flaccheck:checkPaths', [dir], { verify, deep });
+    flacCheck.summary = sum;
+    flacCheck.reports = sum.reports || [];
+    flacTallyReset();
+    for (const r of flacCheck.reports) flacTallyAdd(r);
+    status(`FLAC check done — ${flacSummaryLine(sum)}`);
+  } catch (e) {
+    flacCheck.error = String((e && e.message) || e);
+    status(`FLAC check failed: ${flacCheck.error}`);
+  }
+  flacCheck.running = false;
+  refreshFlacButton();
+  renderFlacResults();
+}
+
+// Log-frequency position on the spectrogram's 30 Hz–22 kHz axis (matching
+// the backend's row mapping), as a percentage from the top of the image.
+function flacFreqTopPct(hz) {
+  const fLo = 30, fHi = 22050;
+  const t = Math.log(Math.max(Number(hz) || fLo, fLo) / fLo) / Math.log(fHi / fLo);
+  return Math.max(0, Math.min(100, (1 - t) * 100));
+}
+// Plain-language verdict: why this track does or does not look fake.
+function flacVerdict(full) {
+  const s = full.spectral;
+  const khz = (hz) => (hz / 1000).toFixed(1);
+  if (full.error) return { cls: 'bad', text: `probe error: ${full.error}` };
+  if (full.lossless === false) {
+    return { cls: 'bad', text: `Lossy ${full.codec_label} audio — whatever the extension says, this is not a lossless rip.` };
+  }
+  if (s && s.likely_lossy) {
+    let hint;
+    if (!s.rolloff_hz) hint = 'nothing above 8 kHz, the signature of a very low-bitrate source';
+    else if (s.rolloff_hz <= 16500) hint = `the band ends at ${khz(s.rolloff_hz)} kHz, the usual signature of 128 kbps MP3 or a low-bitrate stream`;
+    else if (s.rolloff_hz <= 19500) hint = `the band ends at ${khz(s.rolloff_hz)} kHz, consistent with 192–256 kbps MP3 or AAC`;
+    else hint = `the band ends near ${khz(s.rolloff_hz)} kHz, consistent with 320 kbps MP3 or a good AAC source`;
+    return { cls: 'bad', text: `Lossy source suspected: ${hint} (${s.matching_windows} of ${s.windows} windows agree). Heuristic, not proof — quiet or dark masters can look the same.` };
+  }
+  if (s) {
+    if (s.rolloff_hz) return { cls: 'ok', text: `No codec-style cutoff: energy extends to ${khz(s.rolloff_hz)} kHz${s.wall_hz != null ? ` and the ${khz(s.wall_hz)} kHz falloff is gradual` : ''}. Consistent with a genuine lossless rip.` };
+    return { cls: 'ok', text: 'No frequency wall detected — consistent with a genuine lossless rip.' };
+  }
+  if ((full.findings || []).some(f => f.severity === 'error')) {
+    return { cls: 'bad', text: 'Problems found — see the findings below.' };
+  }
+  return { cls: 'ok', text: 'No problems found.' };
+}
+// Row click → probe the track (always deep, so spectral facts exist) and
+// render the detail view: verdict, findings, annotated spectrogram.
+async function showFlacDetail(filePath) {
+  if (!flacModal || !flacModal.isConnected) return;
+  const detail = flacModal.querySelector('#f-detail');
+  const name = String(filePath).split('/').slice(-1);
+  detail.innerHTML = `<div class="muted">Probing ${esc(name)}…</div>`;
+  let full;
+  try { full = await api('flaccheck:probe', filePath, { verify: flacCheck.verify, deep: true }); }
+  catch (e) {
+    detail.innerHTML = `<div class="f-verdict bad">probe failed: ${esc(String((e && e.message) || e))}</div>`;
+    return;
+  }
+  const s = full.spectral;
+  const verdict = flacVerdict(full);
+  let html = `<div class="f-detail-head"><b>${esc(name)}</b><span class="chip f-chip-${esc(full.status || 'info')}">${esc(full.status || 'info')}</span></div>
+    <div class="muted">${esc(full.container_label)} container · ${esc(full.codec_label)} audio · ${full.lossless === false ? 'lossy' : full.lossless === true ? 'lossless' : 'unknown losslessness'}</div>
+    <div class="f-verdict ${verdict.cls}">${esc(verdict.text)}</div>`;
+  const findings = full.findings || [];
+  if (findings.length) {
+    html += '<ul class="f-findings">' + findings.map(f =>
+      `<li class="f-sev-${esc(f.severity)}"><b>${esc(f.severity)}</b>${esc(f.message)}${f.fix ? ` <span class="muted">— ${esc(f.fix)}</span>` : ''}</li>`).join('') + '</ul>';
+  }
+  const dur = (full.audio || {}).duration_seconds || 0;
+  const b64 = await api('flaccheck:spectrogram', filePath, dur, 0).catch(() => null);
+  if (b64) {
+    const marks = [];
+    if (s) {
+      if (s.wall_hz != null) {
+        marks.push({ hz: s.wall_hz, bad: !!s.likely_lossy,
+          label: `${(s.wall_hz / 1000).toFixed(1)} kHz cliff${s.wall_db != null ? ` (${s.wall_db.toFixed(1)} dB)` : ''}${s.likely_lossy ? ' — suspect cutoff' : ' — below the suspicion threshold'}` });
+      }
+      if (!s.rolloff_hz) marks.push({ hz: 8000, bad: !!s.likely_lossy, label: 'no energy above 8 kHz' });
+      else if (s.wall_hz == null) marks.push({ hz: s.rolloff_hz, bad: false, label: `energy fades by ${(s.rolloff_hz / 1000).toFixed(1)} kHz` });
+    }
+    html += `<div class="f-spec"><img src="data:image/png;base64,${b64}" alt="spectrogram of ${esc(name)}">` +
+      marks.map(mk => `<div class="f-spec-mark${mk.bad ? ' bad' : ''}" style="top:${flacFreqTopPct(mk.hz).toFixed(2)}%"><span>${esc(mk.label)}</span></div>`).join('') +
+      `</div><div class="muted">Spectrogram — middle 45 s, 30 Hz–22 kHz log scale.${s ? '' : ' Spectral facts unavailable (ffmpeg missing, or the audio is too quiet).'}</div>`;
+  } else {
+    html += `<div class="muted">Spectrogram unavailable (ffmpeg missing, or the audio is too quiet).</div>`;
+  }
+  html += `<details class="f-raw"><summary>raw report</summary><pre class="report">${esc(JSON.stringify(full, null, 1).slice(0, 4000))}</pre></details>`;
+  detail.innerHTML = html;
+}
+
 // ---------- FLAC window ----------
 async function openFlacWindow() {
   let saved = {};
@@ -1011,23 +1351,53 @@ async function openFlacWindow() {
   const m = modal(`<h3>FLAC Check &amp; Remux</h3>
     <div class="row wrap">
       <span class="muted">Folder:</span><code id="f-dir">${esc(flacDir || '(none — choose a folder)')}</code>
-      <button id="f-choose">Choose…</button>
+      <button id="f-choose" class="btn ghost">Choose…</button>
     </div>
-    <div class="row wrap">
-      <label><input type="checkbox" id="f-verify"> Verify</label>
-      <label><input type="checkbox" id="f-deep"> Look for lossy source</label>
+    <div class="row wrap f-opts">
+      <label><input type="checkbox" id="f-verify"${flacCheck.verify ? ' checked' : ''}> Verify</label>
+      <label><input type="checkbox" id="f-deep"${flacCheck.deep ? ' checked' : ''}> Look for lossy source</label>
       <label><input type="checkbox" id="f-replace"> Replace in place</label>
-      <button id="f-run" class="primary">Check</button>
-      <button id="f-remux">Remux needing it…</button>
-      <button id="f-train">Train detector…</button>
-      <button id="f-close">Close</button>
+      <button id="f-run" class="btn primary">Check</button>
+      <button id="f-remux" class="btn ghost">Remux needing it…</button>
+      <button id="f-train" class="btn ghost">Train detector…</button>
+      <button id="f-close" class="btn ghost">Close</button>
     </div>
-    <table id="f-table"><thead><tr><th>status</th><th>file</th><th>what</th></tr></thead><tbody></tbody></table>
-    <pre class="report" id="f-report">Pick Check to scan the chosen folder.</pre>`);
-  const tbody = m.querySelector('#f-table tbody');
-  let reports = [];
-  m.querySelector('#f-close').onclick = closeModal;
-  m.querySelector('#f-train').onclick = () => { closeModal(); openTrainWindow(); };
+    <div id="f-progress" class="f-progress" hidden>
+      <div class="f-bar"><div id="f-bar-fill"></div></div>
+      <span id="f-progress-text" class="muted"></span>
+    </div>
+    <div class="row wrap f-controls">
+      <div class="chips" id="f-filters"></div>
+      <input id="f-search" type="search" placeholder="Filter by file name…">
+      <button id="f-collapse" class="btn ghost">Collapse all</button>
+      <button id="f-expand" class="btn ghost">Expand all</button>
+    </div>
+    <div id="f-tree"></div>
+    <div id="f-detail"></div>
+    <pre class="report" id="f-report"></pre>`);
+  flacModal = m;
+  // visibility controls: status filter chips, name search, collapse/expand
+  const filters = m.querySelector('#f-filters');
+  filters.innerHTML = FLAC_FILTERS.map(([id, label]) => `<button class="chip f-filter" data-filter="${id}">${label} <span class="n"></span></button>`).join('');
+  for (const btn of filters.querySelectorAll('.f-filter')) {
+    btn.onclick = () => { flacView.filter = btn.dataset.filter; updateFlacChips(); buildFlacTree(); };
+  }
+  const search = m.querySelector('#f-search');
+  search.value = flacView.query;
+  let searchTimer = null;
+  search.oninput = () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => { flacView.query = search.value.trim(); buildFlacTree(); }, 250);
+  };
+  m.querySelector('#f-collapse').onclick = () => {
+    for (const g of m.querySelectorAll('.f-group')) { g.classList.remove('open'); flacView.collapsed.add(g.dataset.key); }
+  };
+  m.querySelector('#f-expand').onclick = () => {
+    flacView.collapsed.clear();
+    for (const g of m.querySelectorAll('.f-group')) g.classList.add('open');
+  };
+  m.querySelector('#f-close').onclick = () => { flacModal = null; closeModal(); };
+  m.querySelector('#f-train').onclick = () => { flacModal = null; closeModal(); openTrainWindow(); };
   m.querySelector('#f-choose').onclick = async () => {
     try {
       const p = await api('dialog:openFolder');
@@ -1041,36 +1411,15 @@ async function openFlacWindow() {
     }
   };
   m.querySelector('#f-run').onclick = async () => {
-    tbody.innerHTML = '';
-    reports = [];
+    if (flacCheck.running) return;
     if (!flacDir) { m.querySelector('#f-report').textContent = 'choose a folder first'; return; }
-    m.querySelector('#f-report').textContent = 'Scanning…';
-    try {
-      const verify = m.querySelector('#f-verify').checked;
-      const deep = m.querySelector('#f-deep').checked;
-      const sum = await api('flaccheck:checkPaths', [flacDir], { verify, deep });
-    reports = sum.reports || [];
-    for (const r of reports) {
-      const tr = document.createElement('tr');
-      tr.innerHTML = `<td>${esc(r.status)}</td><td>${esc(r.path.split('/').slice(-1))}</td><td>${esc(r.container_label + ' / ' + r.codec_label)}</td>`;
-      tr.onclick = async () => {
-        const full = await api('flaccheck:probe', r.path, { verify, deep }).catch(() => r);
-        m.querySelector('#f-report').textContent = JSON.stringify(full, null, 1).slice(0, 4000);
-        if (full.spectral) {
-          const b64 = await api('flaccheck:spectrogram', r.path, (full.audio || {}).duration_seconds || 0, (full.spectral || {}).wall_hz || 0).catch(() => null);
-          if (b64) m.querySelector('#f-report').innerHTML += `\n<img src="data:image/png;base64,${b64}" style="max-width:100%">`;
-        }
-      };
-      tbody.appendChild(tr);
-    }
-    m.querySelector('#f-report').textContent = `scanned ${sum.scanned}: ${sum.bad} bad, ${sum.suspect} suspect, ${sum.need_remux} need remux, ${sum.lossy} lossy`;
-    } catch (e) {
-      m.querySelector('#f-report').textContent = `check failed: ${String((e && e.message) || e)}`;
-    }
+    flacCheck.verify = m.querySelector('#f-verify').checked;
+    flacCheck.deep = m.querySelector('#f-deep').checked;
+    await runFlacCheck(flacDir, flacCheck.verify, flacCheck.deep);
   };
   m.querySelector('#f-remux').onclick = async () => {
     const replace = m.querySelector('#f-replace').checked;
-    const needing = reports.filter(r => r.needs_remux);
+    const needing = flacCheck.reports.filter(r => r.needs_remux);
     if (!needing.length) { m.querySelector('#f-report').textContent = 'nothing needs remux'; return; }
     if (!confirm(`Remux ${needing.length} file(s)?`)) return;
     try {
@@ -1088,6 +1437,7 @@ async function openFlacWindow() {
       m.querySelector('#f-report').textContent = `remux failed: ${String((e && e.message) || e)}`;
     }
   };
+  renderFlacResults();
 }
 
 // ---------- detector training ----------

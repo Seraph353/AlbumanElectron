@@ -71,7 +71,16 @@ const handlers = {
   'repair:repairPaths': (paths) => backend.repair.repairPaths(paths),
 
   'flaccheck:probe': (p, opts) => backend.flaccheck.probe(p, opts),
-  'flaccheck:checkPaths': (paths, opts) => backend.flaccheck.checkPaths(paths, opts),
+  'flaccheck:checkPaths': (paths, opts, emit) => backend.flaccheck.checkPaths(paths, {
+    ...opts,
+    onReport: (summary, rep, n, total) => {
+      try {
+        emit({ done: n, total, path: rep.path, status: rep.status,
+          container_label: rep.container_label, codec_label: rep.codec_label,
+          is_lossy: !!rep.is_lossy, needs_remux: !!rep.needs_remux });
+      } catch {}
+    },
+  }),
   'flaccheck:spectrogram': (p, dur, markHz) => backend.flaccheck.renderSpectrogram(p, dur, 720, 360, markHz || 0)
     .then(b => b ? b.toString('base64') : null),
 
@@ -96,8 +105,11 @@ parentPort.on('message', async (msg) => {
     parentPort.postMessage({ id, ok: false, error: `unknown channel ${channel}` });
     return;
   }
+  // emit(progress) lets a long-running handler stream progress updates to
+  // main (which forwards them to the window) ahead of the final reply.
+  const emit = (progress) => { try { parentPort.postMessage({ id, progress }); } catch {} };
   try {
-    const result = await fn(...(args || []));
+    const result = await fn(...(args || []), emit);
     parentPort.postMessage({ id, ok: true, result });
   } catch (err) {
     parentPort.postMessage({ id, ok: false, error: String((err && err.message) || err) });

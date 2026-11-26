@@ -16,7 +16,7 @@ function call(channel, ...args) {
   const id = ++seq;
   return new Promise((resolve, reject) => {
     const onMessage = (msg) => {
-      if (msg.id !== id) return;
+      if (msg.id !== id || msg.progress) return; // progress updates are not the reply
       worker.off('message', onMessage);
       if (msg.ok) resolve(msg.result);
       else reject(new Error(msg.error));
@@ -70,5 +70,32 @@ describe('backend worker bridge', () => {
     assert.strictEqual(a.changes.artist, 'A');
     assert.strictEqual(b.changes.artist, 'B');
     assert.strictEqual(c, true);
+  });
+
+  it('streams checkPaths progress ahead of the final reply', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'albuman-wflac-'));
+    fs.mkdirSync(path.join(root, 'Artist', 'Album'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'Artist', 'Album', '01.flac'), 'junk');
+    fs.writeFileSync(path.join(root, 'Artist', 'Album', '02.flac'), 'junk');
+    const id = ++seq;
+    const progress = [];
+    const reply = new Promise((resolve, reject) => {
+      const onMessage = (msg) => {
+        if (msg.id !== id) return;
+        if (msg.progress) { progress.push(msg.progress); return; }
+        worker.off('message', onMessage);
+        if (msg.ok) resolve(msg.result);
+        else reject(new Error(msg.error));
+      };
+      worker.on('message', onMessage);
+    });
+    worker.postMessage({ id, channel: 'flaccheck:checkPaths', args: [[root], {}] });
+    const sum = await reply;
+    assert.strictEqual(sum.scanned, 2);
+    assert.strictEqual(progress.length, 2, 'one progress event per file');
+    assert.strictEqual(progress[0].done, 1);
+    assert.strictEqual(progress[0].total, 2);
+    assert.ok(progress[0].path.endsWith('01.flac'));
+    assert.ok('is_lossy' in progress[0] && 'needs_remux' in progress[0], 'flags for the results filters');
   });
 });

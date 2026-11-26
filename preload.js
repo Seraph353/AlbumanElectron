@@ -21,9 +21,18 @@ const channels = [
   'shell:open', 'shell:openExternal', 'fs:readImageB64', 'fs:deleteFile',
 ];
 
+// main → renderer event channels (streamed updates, not request/reply)
+const eventChannels = ['flaccheck:progress'];
+
 contextBridge.exposeInMainWorld('albuman', {
   invoke: (channel, ...args) => {
     if (!channels.includes(channel)) return Promise.reject(new Error('unknown channel ' + channel));
     return ipcRenderer.invoke(channel, ...args);
+  },
+  on: (channel, cb) => {
+    if (!eventChannels.includes(channel)) throw new Error('unknown channel ' + channel);
+    const listener = (_e, payload) => cb(payload);
+    ipcRenderer.on(channel, listener);
+    return () => ipcRenderer.removeListener(channel, listener);
   },
 });
