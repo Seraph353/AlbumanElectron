@@ -63,6 +63,10 @@ behavioural spec it implements is [BACKEND.md](docs/BACKEND.md).
   ("Guess & correct…"), fix the rows it gets wrong, and let your
   corrections do the training. The shipped defaults always remain the
   fallback.
+  Check results are cached per folder (size+mtime snapshot, like the
+  library cache): the first check is the slow one, later checks re-probe
+  only new or changed files — a cached deep+verify report also answers
+  weaker header-only passes. The cache can be reset in Settings.
   See [SPECTRAL_RESEARCH.md](docs/SPECTRAL_RESEARCH.md).
 - **Repair**: fix duplicate TXXX frames shadowing standard frames and empty
   APIC MIME types in MP3s, in place, preserving every other tag byte. The
@@ -133,6 +137,7 @@ stream-copies (never re-encodes) and verifies the result before publishing.
 |---|---|
 | `settings.json` | last library root, source order + custom sources, choose mode, remux-backup option, worker-thread count (written atomically) |
 | `library_cache-<hash>.json` | one scan cache per library root (version 4: global + per-album signatures) — each root reloads instantly between starts; a legacy single `library_cache.json` is migrated on first save |
+| `flaccheck_cache-<hash>.json` | one FLAC check result cache per scanned folder — re-checks only probe new or changed files (reset via Settings) |
 | `instrumentals.json` | instrumental database (`artist|title` keys) |
 | `backups/` | pre-write file-copy backup sessions (5 kept) |
 | `albuman.log` | rotating log (1 MB × 3) |

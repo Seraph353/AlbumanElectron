@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync, spawn } = require('child_process');
 const { log } = require('./util');
+const flaccache = require('./flaccache');
 
 const AUDIO_EXTENSIONS = ['.flac', '.mp3', '.m4a', '.mp4', '.m4b', '.aac', '.alac', '.ogg', '.oga', '.opus', '.wav', '.aiff', '.aif', '.aifc', '.ape', '.wv', '.wvp', '.tta', '.mpc', '.mp+', '.amr', '.mka', '.webm', '.wv12'];
 const ACCEPTED = {
@@ -921,10 +922,14 @@ async function mapLimit(items, limit, fn) {
   return out;
 }
 async function checkPaths(paths, opts = {}) {
-  const { extensions = null, verify = false, deep = false, concurrency = 1, progress = null, onReport = null } = opts || {};
+  const { extensions = null, verify = false, deep = false, concurrency = 1, cacheRoot = null, progress = null, onReport = null } = opts || {};
   const files = [];
   for (const p of (paths || [])) files.push(...iterAudioFiles(p, extensions));
-  const summary = { scanned: 0, ok: 0, suspect: 0, bad: 0, lossy: 0, not_lossless_claimed: 0, need_remux: 0, unverifiable: 0, reports: [] };
+  const summary = { scanned: 0, ok: 0, suspect: 0, bad: 0, lossy: 0, not_lossless_claimed: 0, need_remux: 0, unverifiable: 0, cache_hits: 0, reports: [] };
+  // cacheRoot opts in to the per-root result cache: unchanged files reuse
+  // their stored report instead of being re-probed (the GUI always passes
+  // the scanned folder; the CLI stays cache-free and fully fresh).
+  const cache = cacheRoot ? flaccache.loadCheckCache(cacheRoot) : null;
   let n = 0;
   // iterAudioFiles returns a sorted list, so each directory's files are
   // contiguous; probe per-directory batches so album context can annotate
@@ -936,27 +941,42 @@ async function checkPaths(paths, opts = {}) {
     if (d !== curDir) { cur = []; batches.push(cur); curDir = d; }
     cur.push(f);
   }
-  for (const batch of batches) {
-    // concurrency > 1 probes several files of the batch at once — probe is
-    // subprocess-bound (ffprobe/ffmpeg/flac), so lanes overlap naturally.
-    // mapLimit preserves list order, so emission order and the album-context
-    // annotation below are unchanged.
-    const reps = await mapLimit(batch, concurrency, (f) => probe(f, { verify, deep }));
-    if (deep) annotateAlbumContext(reps);
-    for (const rep of reps) {
-      n++;
-      summary.scanned++;
-      if (rep.status === 'info') summary.ok++;
-      else if (rep.status === 'warning') summary.suspect++;
-      else summary.bad++;
-      if (rep.is_lossy) summary.lossy++;
-      if (rep.extension === '.flac' && rep.lossless !== true) summary.not_lossless_claimed++;
-      if (rep.needs_remux) summary.need_remux++;
-      if (rep.verify.ok == null) summary.unverifiable++;
-      summary.reports.push(rep);
-      try { if (progress) progress(n, files.length); } catch {}
-      if (onReport) onReport(summary, rep, n, files.length);
+  try {
+    for (const batch of batches) {
+      // concurrency > 1 probes several files of the batch at once — probe is
+      // subprocess-bound (ffprobe/ffmpeg/flac), so lanes overlap naturally.
+      // mapLimit preserves list order, so emission order and the album-context
+      // annotation below are unchanged. Cache hits short-circuit the probe;
+      // misses are stored raw (pre-annotation) so annotation stays per-scan.
+      const reps = await mapLimit(batch, concurrency, async (f) => {
+        if (cache) {
+          const hit = flaccache.cacheHit(cache, f, verify, deep);
+          if (hit) { summary.cache_hits++; return hit; }
+        }
+        const rep = await probe(f, { verify, deep });
+        if (cache) flaccache.cacheStore(cache, f, rep, verify, deep);
+        return rep;
+      });
+      if (deep) annotateAlbumContext(reps);
+      for (const rep of reps) {
+        n++;
+        summary.scanned++;
+        if (rep.status === 'info') summary.ok++;
+        else if (rep.status === 'warning') summary.suspect++;
+        else summary.bad++;
+        if (rep.is_lossy) summary.lossy++;
+        if (rep.extension === '.flac' && rep.lossless !== true) summary.not_lossless_claimed++;
+        if (rep.needs_remux) summary.need_remux++;
+        if (rep.verify.ok == null) summary.unverifiable++;
+        summary.reports.push(rep);
+        try { if (progress) progress(n, files.length); } catch {}
+        if (onReport) onReport(summary, rep, n, files.length);
+      }
     }
+  } finally {
+    // save even when an onReport exception cancels the scan — probed files
+    // keep their upgraded entries for the next run
+    if (cache) flaccache.saveCheckCache(cache, cacheRoot);
   }
   return summary;
 }

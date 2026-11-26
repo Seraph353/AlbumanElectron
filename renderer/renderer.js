@@ -1072,6 +1072,10 @@ async function openSettings() {
       <input id="s-threads" type="number" min="1" max="16" step="1" value="${clampThreads(Number(s.worker_threads))}">
       <span class="muted">1–16 — more threads run FLAC checks and bulk fetches in parallel (more CPU)</span>
     </label>
+    <div class="row s-cache-row">
+      <button id="s-flacache-reset" class="btn danger-ghost mini">Reset FLAC check cache…</button>
+      <span class="muted">cached results make re-checks fast — only new or changed files are re-probed; reset forces a full re-probe</span>
+    </div>
     <div class="row"><button id="m-ok" class="primary">Save</button><button id="m-cancel">Cancel</button><span id="s-err" class="muted"></span></div>`);
   const err = m.querySelector('#s-err');
 
@@ -1138,6 +1142,19 @@ async function openSettings() {
 
   const typeSel = m.querySelector('#s-ctype');
   const urlInput = m.querySelector('#s-curl');
+  m.querySelector('#s-flacache-reset').onclick = async () => {
+    if (!confirm('Discard all cached FLAC check results? The next check re-probes every file from scratch.')) return;
+    try {
+      const removed = await api('flaccheck:resetCache');
+      // the verdict behind the toolbar button referred to cached results — drop it
+      flacCheck.summary = null; flacCheck.reports = []; flacCheck.error = '';
+      refreshFlacButton();
+      err.textContent = removed ? `cache reset (${removed} file(s) removed)` : 'no cached results found';
+      status('FLAC check cache reset — the next check rescans everything.');
+    } catch (e) {
+      err.textContent = `could not reset the cache: ${String((e && e.message) || e)}`;
+    }
+  };
   const syncAddForm = () => {
     const d = types[typeSel.value] || {};
     urlInput.placeholder = d.url_label || 'https://…';
@@ -1198,7 +1215,8 @@ function flacHasIssues(sum) {
   return !!sum && (sum.bad + sum.suspect + sum.need_remux + sum.lossy) > 0;
 }
 function flacSummaryLine(sum) {
-  return `scanned ${sum.scanned}: ${sum.bad} bad, ${sum.suspect} suspect, ${sum.need_remux} need remux, ${sum.lossy} lossy`;
+  const cached = sum.cache_hits ? ` (${sum.cache_hits} unchanged from cache)` : '';
+  return `scanned ${sum.scanned}${cached}: ${sum.bad} bad, ${sum.suspect} suspect, ${sum.need_remux} need remux, ${sum.lossy} lossy`;
 }
 function refreshFlacButton() {
   const b = $('btn-flac');
@@ -1436,7 +1454,7 @@ async function runFlacCheck(dir, verify, deep) {
   renderFlacResults();
   status(`FLAC check running on ${dir}…`);
   try {
-    const sum = await api('flaccheck:checkPaths', [dir], { verify, deep, concurrency: threadLimit() });
+    const sum = await api('flaccheck:checkPaths', [dir], { verify, deep, concurrency: threadLimit(), cacheRoot: dir });
     flacCheck.summary = sum;
     flacCheck.reports = sum.reports || [];
     flacTallyReset();

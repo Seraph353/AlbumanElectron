@@ -87,7 +87,8 @@ All channels return the same envelope: `{ok: true, result}` or
 | `src/backend/mb.js` | 71 | MusicBrainz release search/lookup mapped to the tag vocabulary |
 | `src/backend/sources.js` | 108 | Source registry; user order + custom sources from settings; `catalog()` feeds the Settings source manager |
 | `src/backend/repair.js` | 178 | ID3 TXXX/APIC repair on the splicer; read-only `scan_paths` drafts the fixes |
-| `src/backend/flaccheck.js` | 1045 | Container/codec identification, verification, spectral heuristic, spectrogram |
+| `src/backend/flaccheck.js` | 1116 | Container/codec identification, verification, spectral heuristic, spectrogram |
+| `src/backend/flaccache.js` | 90 | Per-root FLAC check result cache: size+mtime+option-strength hits, atomic save, prune, reset |
 | `src/backend/calibrate.js` | ~300 | Learns the spectral decision thresholds from a labeled corpus or from user corrections on guessed files (grid search + leave-one-out) |
 | `src/backend/spectral-profile.js` | ~60 | Persists/validates the learned profile; missing or invalid → shipped defaults |
 | `src/backend/remux.js` | 170 | Lossless remux planning/execution with MD5 verification |
@@ -139,6 +140,16 @@ files (audio, `.lrc`, recognised art names) of a folder:
 
 Bump `CACHE_VERSION` whenever the payload shape changes — old caches are
 then ignored (first scan after that is full, which is correct).
+
+The FLAC check has the same shape at file granularity:
+`src/backend/flaccache.js` keeps one `flaccheck_cache-<hash>.json` per
+scanned root. A hit needs an unchanged size+mtime **and** cached
+`verify`/`deep` at least as strong as requested (a deep+verify report
+answers any weaker question), so the first full check is the only slow
+one; tag writes and remuxes change mtimes, so edited files re-probe
+exactly like the library's incremental rescan. Entries store the raw
+probe report — album-context annotation is recomputed per scan — and the
+Settings reset button deletes every root's cache via `flaccheck:resetCache`.
 
 ## The tag format abstraction
 

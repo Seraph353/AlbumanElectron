@@ -29,7 +29,8 @@ Code under description (this repository): `src/backend/util.js` (82 lines),
 `src/backend/library.js` (373), `src/backend/tags.js` (1191),
 `src/backend/sources.js` (92), `src/backend/lyrics.js` (308),
 `src/backend/art.js` (520), `src/backend/repair.js` (178),
-`src/backend/flaccheck.js` (1008), `src/backend/remux.js` (170),
+`src/backend/flaccheck.js` (1116), `src/backend/flaccache.js` (90),
+`src/backend/remux.js` (170),
 `src/backend/changes.js` (180), plus `src/backend-worker.js` (124, IPC
 dispatch) and `cli/flaccheck.js` (101), `cli/changes.js` (25).
 
@@ -118,6 +119,7 @@ with “create parents as needed, no error if exists”; ignore creation errors.
 |---|---|
 | `settings.json` | JSON object. Known keys: `last_root` (string path), window geometry/zoom, sash fractions, `lyrics_sources`/`album_art_sources`/`artist_art_sources` (ordered string id lists), `custom_sources` (array of objects), `choose_mode` (boolean), `remux_keep_backup` (boolean, default false — GUI preference: whether adopting a remux preserves the replaced original as `*.container-backup`; the backend default of `adopt_remux` stays `keep_backup=true`), `repair_backup` (boolean, default true — GUI preference: whether the repair flow copies files into a backup session before applying fixes; the repair module itself never makes backups), `worker_threads` (integer, default 1, clamped 1–16 — GUI preference: size of the backend worker pool in main; 1 = a single worker, the original behaviour; heavy per-file work such as FLAC probing additionally accepts a per-call concurrency). Load returns `{}` on missing file, parse error, or non-object JSON. Save overwrites with indented (2-space) UTF-8 JSON; swallow errors. Re-read from disk on every access — no in-process cache. |
 | `library_cache.json` | See §3. Single slot, one library. |
+| `flaccheck_cache-<hash>.json` | One file per scanned root (sha1 of the resolved path, first 16 hex chars). `{cache_version:1, root, files:{<path>:{size, mtime_ms, verify, deep, report}}}` — the FLAC check's result cache; see §9. Reset via the `flaccheck:resetCache` channel (deletes every such file). |
 | `instrumentals.json` | `{"entries": {"<artist\|title>": {"title":…, "artist":…}}}`. Key = `lowercase(trim(artist)) + "\|" + lowercase(trim(title))` (artist first, original-case values preserved). See §6. |
 | `backups/<YYYYmmdd-HHMMSS>[-N]/` + `manifest.json` | File copies mirroring library tree + `{relative-path: absolute-source-path}` manifest. Keep max 5 sessions (delete oldest by name, newest-first sort). See §4.8. |
 | `albuman.log` | Rotating file, max 1 000 000 bytes × 3 backups, UTF-8, format `%(asctime)s [%(levelname)s] %(name)s: %(message)s` (timestamp, level in brackets, logger name, message), level INFO, no propagation to parent loggers. Remove null handlers; add the rotating handler once. |
@@ -1399,10 +1401,10 @@ returns `[itself]` (no extension filtering); a directory is walked
 recursively (sorted) and every regular file kept whose lowercased suffix is in
 `extensions` (dot-normalised set) when given, else in `AUDIO_EXTENSIONS`
 (§9.1; deliberately broad so a lossy file hiding in a FLAC folder is found).
-`check_paths(paths, extensions, verify, deep, concurrency, progress,
-on_report)` →
+`check_paths(paths, extensions, verify, deep, concurrency, cache_root,
+progress, on_report)` →
 `CheckSummary{scanned, ok, suspect, bad, lossy, not_lossless_claimed,
-need_remux, unverifiable, reports[]}`: per file `probe`; `ok/suspect/bad`
+need_remux, unverifiable, cache_hits, reports[]}`: per file `probe`; `ok/suspect/bad`
 count `status == info/warning/error`; `lossy` counts `is_lossy`;
 `need_remux` counts the flag; `not_lossless_claimed` counts `.flac` files
 whose lossless is not true; `unverifiable` counts `verify.ok` null. When
@@ -1413,7 +1415,20 @@ emission order and the callback contract are unchanged. `concurrency`
 (default 1) probes up to that many files of a directory batch at once —
 probe is subprocess-bound (ffprobe/ffmpeg/flac), so lanes overlap
 naturally; results keep list order, so emission order and the
-album-context annotation are unchanged. `progress
+album-context annotation are unchanged. `cache_root` (default null) opts
+in to the per-root result cache (`src/backend/flaccache.js`, one
+`flaccheck_cache-<hash>.json` per resolved root, version-gated load,
+atomic tmp+rename save): a file is served from the cache when its size
+and mtime are unchanged and the cached `verify`/`deep` options are at
+least as strong as requested (both are strict supersets of the weaker
+scan); misses are probed and stored raw — before album-context
+annotation, which always runs per scan over the assembled batch. The
+save prunes entries whose files no longer exist and also happens when
+an `on_report` exception cancels the scan (probed files keep their
+upgraded entries). `cache_hits` counts the served-from-cache files.
+The GUI passes the scanned folder as `cache_root`; the CLI stays
+cache-free. `flaccheck:resetCache` deletes every root's cache file and
+returns the count. `progress
 (n,total)` is best-effort (errors swallowed); `on_report(summary, report, n,
 total)` is called with the running summary and any exception it raises escapes
 (this is how a UI cancels a long scan while keeping collected rows).

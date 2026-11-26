@@ -261,6 +261,8 @@ handleWorker('repair:repairPaths');
 handleWorker('flaccheck:probe');
 handleWorker('flaccheck:checkPaths');
 handleWorker('flaccheck:spectrogram');
+// No trust rule: the reset takes no paths, it just deletes cache files.
+handleWorker('flaccheck:resetCache');
 
 // Calibration corpus folders come from native dialogs (or the library
 // root); anything else is refused so the renderer can't point the worker

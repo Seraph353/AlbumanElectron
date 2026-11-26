@@ -87,6 +87,8 @@ const handlers = {
   }),
   'flaccheck:spectrogram': (p, dur, markHz) => backend.flaccheck.renderSpectrogram(p, dur, 720, 360, markHz || 0)
     .then(b => b ? b.toString('base64') : null),
+  // Settings reset: deletes every flaccheck_cache-*.json (no paths).
+  'flaccheck:resetCache': () => backend.flaccache.resetCheckCaches(),
 
   'calibrate:run': (dirs) => backend.calibrate.calibrate(dirs),
   'calibrate:judge': (dir) => backend.calibrate.judgeFolder(dir),

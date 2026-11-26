@@ -13,7 +13,7 @@ const channels = [
   'mb:albumMeta',
   'settings:get', 'settings:merge',
   'repair:scanFile', 'repair:repairFile', 'repair:scanPaths', 'repair:repairPaths',
-  'flaccheck:probe', 'flaccheck:checkPaths', 'flaccheck:spectrogram',
+  'flaccheck:probe', 'flaccheck:checkPaths', 'flaccheck:spectrogram', 'flaccheck:resetCache',
   'calibrate:run', 'calibrate:judge', 'calibrate:learn', 'calibrate:profile', 'calibrate:save', 'calibrate:reset',
   'remux:plan', 'remux:run', 'remux:adopt', 'remux:discard',
   'changes:draft', 'changes:append',
