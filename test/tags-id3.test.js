@@ -172,6 +172,25 @@ describe('repair', () => {  it('detects and removes shadowing TXXX frames, keeps
     assert.strictEqual(B.parseApic(apic.data).mime, 'image/jpeg');
     assert.deepStrictEqual(apic.data.slice(B.parseApic(apic.data).imgStart), jpeg);
   });
+  it('scanPaths drafts issues read-only and reports progress', () => {
+    const p = fresh();
+    const tag = { ver: 3, flags: 0, frames: [], audioOffset: 0, full: fs.readFileSync(p) };
+    const t = (s) => Buffer.concat([Buffer.from([1, 0xff, 0xfe]), Buffer.from(s, 'utf16le')]);
+    tag.frames.push({ id: 'TSSE', data: t('LAME') });
+    tag.frames.push({ id: 'TXXX', data: B.txxxFrameData('ENCODER', 'shadow', 3) });
+    B.storeId3Frames(p, tag);
+    const clean = fresh();
+    const seen = [];
+    const { summary, records } = repair.scanPaths([p, clean], (done, total) => seen.push([done, total]));
+    assert.strictEqual(summary.scanned, 2);
+    assert.strictEqual(summary.files_with_issues, 1);
+    assert.strictEqual(summary.tag_keys, 1);
+    assert.deepStrictEqual(seen, [[1, 2], [2, 2]]);
+    assert.strictEqual(records[0].tag_keys.length, 1);
+    assert.strictEqual(records[1].tag_keys.length, 0);
+    // read-only draft: the shadowing frame survives until repair_file runs
+    assert.ok(B.loadId3Frames(p).frames.some(f => f.id === 'TXXX'));
+  });
   it('handles large audio without loading it all (streaming store)', async () => {
     const p = path.join(dir, 'big.mp3');
     fs.writeFileSync(p, Buffer.alloc(8 * 1024 * 1024));

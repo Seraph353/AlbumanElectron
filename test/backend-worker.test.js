@@ -61,6 +61,34 @@ describe('backend worker bridge', () => {
     assert.ok(track.tags, 'worker must answer even when a file is unreadable junk');
   });
 
+  it('streams repair scan progress and returns the read-only draft', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'albuman-wrep-'));
+    fs.mkdirSync(path.join(root, 'Artist', 'Album'), { recursive: true });
+    const files = ['01.mp3', '02.mp3'].map(n => {
+      const p = path.join(root, 'Artist', 'Album', n);
+      fs.writeFileSync(p, Buffer.from([0xff, 0xfb, 0x90, 0x00, 0x00, 0x00, 0x00, 0x00]));
+      return p;
+    });
+    const id = ++seq;
+    const progress = [];
+    const result = await new Promise((resolve, reject) => {
+      const onMessage = (msg) => {
+        if (msg.id !== id) return;
+        if (msg.progress) { progress.push(msg.progress); return; }
+        worker.off('message', onMessage);
+        if (msg.ok) resolve(msg.result);
+        else reject(new Error(msg.error));
+      };
+      worker.on('message', onMessage);
+      worker.postMessage({ id, channel: 'repair:scanPaths', args: [files] });
+    });
+    assert.strictEqual(result.summary.scanned, 2);
+    assert.strictEqual(result.summary.files_with_issues, 0);
+    assert.strictEqual(result.records.length, 2);
+    assert.ok(result.records.every(r => !r.error), 'untagged MP3s must draft clean, not fail');
+    assert.deepStrictEqual(progress, [{ done: 1, total: 2 }, { done: 2, total: 2 }]);
+  });
+
   it('handles concurrent calls without crossing responses', async () => {
     const [a, b, c] = await Promise.all([
       call('tags:parsePaste', 'artist = A'),

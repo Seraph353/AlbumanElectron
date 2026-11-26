@@ -68,8 +68,11 @@ const handlers = {
 
   'repair:scanFile': (p) => backend.repair.scanFile(p),
   'repair:repairFile': (p) => backend.repair.repairFile(p),
-  // Already off the main thread here — no nested worker needed.
-  'repair:repairPaths': (paths) => backend.repair.repairPaths(paths),
+  // Already off the main thread here — no nested worker needed. Both batch
+  // channels stream {done,total} per file; main forwards it as
+  // repair:progress so the GUI can show live status like flaccheck.
+  'repair:scanPaths': (paths, emit) => backend.repair.scanPaths(paths, (done, total) => emit({ done, total })),
+  'repair:repairPaths': (paths, emit) => backend.repair.repairPaths(paths, (done, total) => emit({ done, total })),
 
   'flaccheck:probe': (p, opts) => backend.flaccheck.probe(p, opts),
   'flaccheck:checkPaths': (paths, opts, emit) => backend.flaccheck.checkPaths(paths, {
@@ -109,8 +112,9 @@ parentPort.on('message', async (msg) => {
     return;
   }
   // emit(progress) lets a long-running handler stream progress updates to
-  // main (which forwards them to the window) ahead of the final reply.
-  const emit = (progress) => { try { parentPort.postMessage({ id, progress }); } catch {} };
+  // main (which forwards them to the window) ahead of the final reply; the
+  // channel tag tells main which event to route them to.
+  const emit = (progress) => { try { parentPort.postMessage({ id, channel, progress }); } catch {} };
   try {
     const result = await fn(...(args || []), emit);
     parentPort.postMessage({ id, ok: true, result });

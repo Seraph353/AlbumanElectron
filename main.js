@@ -88,6 +88,13 @@ function handle(channel, fn) {
 let backendWorker = null;
 let workerCallSeq = 0;
 const pendingWorkerCalls = new Map();
+// Streamed worker progress is routed per channel: the FLAC check and the
+// repair scan/apply runs each have their own renderer event.
+const PROGRESS_EVENTS = {
+  'flaccheck:checkPaths': 'flaccheck:progress',
+  'repair:scanPaths': 'repair:progress',
+  'repair:repairPaths': 'repair:progress',
+};
 
 function rejectPendingWorkerCalls(err) {
   for (const [, p] of pendingWorkerCalls) p.reject(err);
@@ -99,7 +106,8 @@ function backendWorkerInstance() {
   backendWorker.on('message', (msg) => {
     // streamed progress update (same call id, final reply still pending)
     if (msg && msg.progress) {
-      if (mainWindow) mainWindow.webContents.send('flaccheck:progress', msg.progress);
+      const ev = PROGRESS_EVENTS[msg.channel];
+      if (ev && mainWindow) mainWindow.webContents.send(ev, msg.progress);
       return;
     }
     const p = pendingWorkerCalls.get(msg.id);
@@ -220,6 +228,7 @@ handle('settings:get', () => util.loadSettings());
 handle('settings:merge', (obj) => util.mergeSettings(obj));
 
 handleWorker('repair:scanFile');
+handleWorker('repair:scanPaths');
 handleWorker('repair:repairFile');
 handleWorker('repair:repairPaths');
 

@@ -61,7 +61,10 @@ behavioural spec it implements is [BACKEND.md](docs/BACKEND.md).
   fallback.
   See [SPECTRAL_RESEARCH.md](docs/SPECTRAL_RESEARCH.md).
 - **Repair**: fix duplicate TXXX frames shadowing standard frames and empty
-  APIC MIME types in MP3s, in place, preserving every other tag byte.
+  APIC MIME types in MP3s, in place, preserving every other tag byte. The
+  scan drafts the fixes and asks for confirmation before writing anything;
+  a backup session is made first unless you turn backups off, and the run
+  continues in the background with live progress.
 - **Change log**: draft/append a human-readable log of library additions,
   updates and removals.
 

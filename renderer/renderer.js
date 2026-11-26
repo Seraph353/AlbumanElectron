@@ -1965,6 +1965,30 @@ async function openLabelWindow() {
 }
 
 // ---------- repair ----------
+// A run lives here rather than in the modal so it keeps going when the
+// window is closed; the toolbar button shows progress and the verdict,
+// exactly like the FLAC check. Flow: scan drafts the fixes, the user
+// confirms, then apply writes them (backed up first unless turned off).
+const repairState = {
+  running: false, phase: '',   // '' | 'scan' | 'repair'
+  done: 0, total: 0,
+  files: [],                   // MP3s collected for the current run
+  draft: null,                 // { summary, records } from repair:scanPaths
+  summary: null, error: '',
+};
+let repairModal = null; // live repair window element; stale once disconnected
+
+function repairHasIssues(s) {
+  return !!s && ((s.failures || []).length > 0 || s.files_with_issues > s.files_repaired);
+}
+function refreshRepairButton() {
+  const b = $('btn-repair');
+  b.classList.remove('rep-running', 'rep-ok', 'rep-bad');
+  if (repairState.running) b.classList.add('rep-running');
+  else if (repairState.error) b.classList.add('rep-bad');
+  else if (repairState.summary) b.classList.add(repairHasIssues(repairState.summary) ? 'rep-bad' : 'rep-ok');
+  else if (repairState.draft) b.classList.add(repairState.draft.summary.files_with_issues ? 'rep-bad' : 'rep-ok');
+}
 // Human-readable repair summary — same language as the backend's
 // formatSummary, plus the per-file detail the JSON dump used to carry.
 function repairReport(s) {
@@ -1978,30 +2002,154 @@ function repairReport(s) {
   for (const f of (s.failures || [])) lines.push(`failed    ${f}`);
   return lines.join('\n');
 }
+// Draft view: what a repair *would* change, before anything is written.
+function repairDraftText(d) {
+  const s = d.summary;
+  if (!s.files_with_issues && !(s.failures || []).length) return `Checked ${s.scanned} file(s); no problems found.`;
+  const bits = [`Checked ${s.scanned} file(s)`, `${s.files_with_issues} with issues`];
+  if (s.tag_keys) bits.push(`${s.tag_keys} duplicate tag key(s)`);
+  if (s.covers) bits.push(`${s.covers} cover MIME field(s)`);
+  const lines = [bits.join(' · ') + '.', 'Draft — nothing written yet:'];
+  for (const r of (d.records || [])) {
+    if (r.error) { lines.push(`unreadable  ${r.path} — ${r.error}`); continue; }
+    if (!r.tag_keys.length && !r.covers.length) continue;
+    const what = [];
+    if (r.tag_keys.length) what.push(`remove TXXX:${r.tag_keys.join(', ')}`);
+    if (r.covers.length) what.push(`set ${r.covers.length} cover MIME(s)`);
+    lines.push(`fix  ${r.path} — ${what.join('; ')}`);
+  }
+  return lines.join('\n');
+}
+function setRepairProgress(visible) {
+  const prog = repairModal && repairModal.querySelector('#r-progress');
+  if (!prog) return;
+  prog.hidden = !visible;
+  if (!visible) return;
+  const fill = prog.querySelector('#r-bar-fill');
+  if (fill) fill.style.width = repairState.total ? `${Math.round(100 * repairState.done / repairState.total)}%` : '0%';
+  const txt = prog.querySelector('#r-progress-text');
+  if (txt) txt.textContent = repairState.total ? `${repairState.done} / ${repairState.total} files` : 'collecting…';
+}
+// Repaint the open repair window (if any) from the current run state.
+function renderRepairState() {
+  if (!repairModal || !repairModal.isConnected) return;
+  const out = repairModal.querySelector('#r-out');
+  const scan = repairModal.querySelector('#r-scan');
+  const fix = repairModal.querySelector('#r-repair');
+  scan.disabled = repairState.running;
+  scan.textContent = repairState.running && repairState.phase === 'scan' ? 'Scanning…' : 'Scan';
+  fix.disabled = repairState.running || !repairState.draft || !repairState.draft.summary.files_with_issues;
+  if (repairState.running) {
+    const counts = repairState.total ? ` — ${repairState.done}/${repairState.total} files` : '';
+    out.textContent = `${repairState.phase === 'scan' ? 'Scanning' : 'Repairing'} ${repairState.files.length} MP3(s)${counts} — the run keeps going if you close this window.`;
+    setRepairProgress(true);
+    return;
+  }
+  setRepairProgress(false);
+  if (repairState.error) { out.textContent = `repair failed: ${repairState.error}`; return; }
+  if (repairState.summary) { out.textContent = repairReport(repairState.summary); return; }
+  if (repairState.draft) { out.textContent = repairDraftText(repairState.draft); return; }
+  out.textContent = 'Pick Scan to draft the repairs.';
+}
+// Live per-file progress streamed from the backend worker via main.
+function onRepairProgress(p) {
+  if (!repairState.running || !p) return;
+  repairState.done = p.done || 0;
+  repairState.total = p.total || 0;
+  status(`Repair ${repairState.phase} ${repairState.done}/${repairState.total || '?'}…`);
+  if (!repairModal || !repairModal.isConnected) return;
+  setRepairProgress(true);
+  const out = repairModal.querySelector('#r-out');
+  if (out) out.textContent = `${repairState.phase === 'scan' ? 'Scanning' : 'Repairing'} — ${repairState.done}/${repairState.total} files…`;
+}
+if (window.albuman && typeof window.albuman.on === 'function') {
+  window.albuman.on('repair:progress', (p) => onRepairProgress(p));
+}
+async function runRepairScan(files) {
+  if (repairState.running) return;
+  Object.assign(repairState, { running: true, phase: 'scan', files, done: 0, total: files.length, draft: null, summary: null, error: '' });
+  refreshRepairButton();
+  renderRepairState();
+  status(`Repair scan running on ${files.length} MP3(s)…`);
+  try {
+    repairState.draft = await api('repair:scanPaths', files);
+    status(`Repair scan done — ${repairState.draft.summary.files_with_issues} file(s) with issues`);
+  } catch (e) {
+    repairState.error = String((e && e.message) || e);
+    status(`Repair scan failed: ${repairState.error}`);
+  }
+  repairState.running = false;
+  repairState.phase = '';
+  refreshRepairButton();
+  renderRepairState();
+}
+async function runRepairApply(backup) {
+  if (repairState.running || !repairState.draft) return;
+  const files = repairState.files;
+  Object.assign(repairState, { running: true, phase: 'repair', done: 0, total: files.length, summary: null, error: '' });
+  refreshRepairButton();
+  renderRepairState();
+  status(`Repairing ${files.length} file(s)…`);
+  try {
+    if (backup) await api('tags:backup', files, state.root);
+    repairState.summary = await api('repair:repairPaths', files);
+    repairState.draft = null; // consumed — Scan again to draft a new one
+    status(`Repair done — ${repairReport(repairState.summary).split('\n')[0]}`);
+    if (state.root) loadRoot(state.root, false);
+  } catch (e) {
+    repairState.error = String((e && e.message) || e);
+    status(`Repair failed: ${repairState.error}`);
+  }
+  repairState.running = false;
+  repairState.phase = '';
+  refreshRepairButton();
+  renderRepairState();
+}
 async function openRepair() {
+  let saved = {};
+  try { saved = await api('settings:get'); } catch {}
   const m = modal(`<h3>Repair Tags &amp; Covers</h3>
-    <p class="muted">Scans MP3s for duplicate TXXX frames and empty APIC MIME. A backup is made first.</p>
-    <div class="row wrap">
-      <button id="m-run" class="btn primary">Scan &amp; Repair</button>
-      <button id="m-cancel" class="btn ghost">Close</button>
+    <p class="muted">Scans MP3s for duplicate TXXX frames and empty APIC MIME, drafts the fixes, and applies them only after you confirm.</p>
+    <div class="row wrap f-opts">
+      <label><input type="checkbox" id="r-backup"${saved.repair_backup === false ? '' : ' checked'}> Back up before repairing</label>
     </div>
-    <pre class="report" id="m-out"></pre>`);
-  m.querySelector('#m-cancel').onclick = closeModal;
-  m.querySelector('#m-run').onclick = async () => {
-    const out = m.querySelector('#m-out');
-    out.textContent = 'Working…';
+    <div class="row wrap">
+      <button id="r-scan" class="btn primary">Scan</button>
+      <button id="r-repair" class="btn" disabled>Repair…</button>
+      <button id="r-close" class="btn ghost">Close</button>
+    </div>
+    <div id="r-progress" class="f-progress" hidden>
+      <div class="f-bar"><div id="r-bar-fill"></div></div>
+      <span id="r-progress-text" class="muted"></span>
+    </div>
+    <pre class="report" id="r-out"></pre>`);
+  repairModal = m;
+  m.querySelector('#r-close').onclick = () => { repairModal = null; closeModal(); };
+  m.querySelector('#r-backup').onchange = async (e) => {
     try {
-      const files = [];
-      for (const { album } of allAlbums()) for (const t of (album.tracks || [])) if (t.path.toLowerCase().endsWith('.mp3')) files.push(t.path);
-      if (!files.length) { out.textContent = 'no MP3 files in the library'; return; }
-      await api('tags:backup', files, state.root);
-      const res = await api('repair:repairPaths', files);
-      out.textContent = repairReport(res);
-      if (state.root) loadRoot(state.root, false);
-    } catch (e) {
-      out.textContent = `repair failed: ${String((e && e.message) || e)}`;
-    }
+      const merged = await api('settings:merge', { repair_backup: e.target.checked });
+      if (merged) state.settings = merged;
+    } catch {}
   };
+  m.querySelector('#r-scan').onclick = async () => {
+    if (repairState.running) return;
+    const files = [];
+    for (const { album } of allAlbums()) for (const t of (album.tracks || [])) if (t.path.toLowerCase().endsWith('.mp3')) files.push(t.path);
+    if (!files.length) { m.querySelector('#r-out').textContent = 'no MP3 files in the library'; return; }
+    await runRepairScan(files);
+  };
+  m.querySelector('#r-repair').onclick = async () => {
+    if (repairState.running || !repairState.draft) return;
+    const n = repairState.draft.summary.files_with_issues;
+    if (!n) return;
+    const backup = m.querySelector('#r-backup').checked;
+    const how = backup
+      ? 'A backup session is made first.'
+      : 'Backups are turned off — changes are applied in place.';
+    if (!confirm(`Apply the drafted repairs to ${n} file(s)?\n${how}`)) return;
+    await runRepairApply(backup);
+  };
+  renderRepairState();
 }
 
 // ---------- bulk ----------

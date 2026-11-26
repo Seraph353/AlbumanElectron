@@ -75,7 +75,7 @@ All channels return the same envelope: `{ok: true, result}` or
 | `main.js` | 273 | Window, dialogs, trust checks, worker bridge, main-side channels |
 | `preload.js` | 28 | Channel allowlist; the only renderer↔main seam |
 | `src/trust.js` | 31 | Library-root/dialog-path tracking and path checks |
-| `src/backend-worker.js` | 98 | Worker entry: channel → backend function dispatch, base64 conversions |
+| `src/backend-worker.js` | 124 | Worker entry: channel → backend function dispatch, base64 conversions, per-channel progress streaming |
 | `src/backend/util.js` | 91 | Config dir, atomic `settings.json` (merge-safe), rotating log |
 | `src/backend/library.js` | 400 | Scan `<root>/<Artist>/<Album>/`, per-root cache v4, incremental rescan, canonical `.lrc` path |
 | `src/backend/tags.js` | 1191 | 22-field abstraction over 4 tag formats, ID3 splicer, backups |
@@ -83,7 +83,7 @@ All channels return the same envelope: `{ok: true, result}` or
 | `src/backend/art.js` | 521 | Art sources, download/validate, extract/embed (mkdtemp for ffmpeg) |
 | `src/backend/mb.js` | 71 | MusicBrainz release search/lookup mapped to the tag vocabulary |
 | `src/backend/sources.js` | 108 | Source registry; user order + custom sources from settings; `catalog()` feeds the Settings source manager |
-| `src/backend/repair.js` | 174 | ID3 TXXX/APIC repair on the splicer |
+| `src/backend/repair.js` | 178 | ID3 TXXX/APIC repair on the splicer; read-only `scan_paths` drafts the fixes |
 | `src/backend/flaccheck.js` | 1045 | Container/codec identification, verification, spectral heuristic, spectrogram |
 | `src/backend/calibrate.js` | ~300 | Learns the spectral decision thresholds from a labeled corpus or from user corrections on guessed files (grid search + leave-one-out) |
 | `src/backend/spectral-profile.js` | ~60 | Persists/validates the learned profile; missing or invalid → shipped defaults |

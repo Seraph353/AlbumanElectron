@@ -123,9 +123,11 @@ function repairFile(filePath) {
   return rec;
 }
 
-function scanPaths(paths) {
+function scanPaths(paths, progress = null) {
   const acc = { scanned: 0, files_with_issues: 0, files_repaired: 0, tag_keys: 0, covers: 0, fixed_paths: [], failures: [] };
   const recs = [];
+  const total = (paths || []).length;
+  let done = 0;
   for (const p of (paths || [])) {
     const r = scanFile(p);
     acc.scanned++;
@@ -136,6 +138,8 @@ function scanPaths(paths) {
       acc.tag_keys += r.tag_keys.length;
       acc.covers += r.covers.length;
     }
+    done++;
+    try { if (progress) progress(done, total); } catch {}
   }
   return { summary: acc, records: recs };
 }

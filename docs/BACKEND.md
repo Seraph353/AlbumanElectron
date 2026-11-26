@@ -28,9 +28,9 @@ Canonical companions (do not duplicate; read first):
 Code under description (this repository): `src/backend/util.js` (82 lines),
 `src/backend/library.js` (373), `src/backend/tags.js` (1191),
 `src/backend/sources.js` (92), `src/backend/lyrics.js` (308),
-`src/backend/art.js` (520), `src/backend/repair.js` (174),
+`src/backend/art.js` (520), `src/backend/repair.js` (178),
 `src/backend/flaccheck.js` (1008), `src/backend/remux.js` (170),
-`src/backend/changes.js` (180), plus `src/backend-worker.js` (95, IPC
+`src/backend/changes.js` (180), plus `src/backend-worker.js` (124, IPC
 dispatch) and `cli/flaccheck.js` (101), `cli/changes.js` (25).
 
 Dependencies (this port): `music-metadata` (tag reading), `node-id3`
@@ -116,7 +116,7 @@ with “create parents as needed, no error if exists”; ignore creation errors.
 
 | Path | Format / behaviour |
 |---|---|
-| `settings.json` | JSON object. Known keys: `last_root` (string path), window geometry/zoom, sash fractions, `lyrics_sources`/`album_art_sources`/`artist_art_sources` (ordered string id lists), `custom_sources` (array of objects), `choose_mode` (boolean), `remux_keep_backup` (boolean, default false — GUI preference: whether adopting a remux preserves the replaced original as `*.container-backup`; the backend default of `adopt_remux` stays `keep_backup=true`). Load returns `{}` on missing file, parse error, or non-object JSON. Save overwrites with indented (2-space) UTF-8 JSON; swallow errors. Re-read from disk on every access — no in-process cache. |
+| `settings.json` | JSON object. Known keys: `last_root` (string path), window geometry/zoom, sash fractions, `lyrics_sources`/`album_art_sources`/`artist_art_sources` (ordered string id lists), `custom_sources` (array of objects), `choose_mode` (boolean), `remux_keep_backup` (boolean, default false — GUI preference: whether adopting a remux preserves the replaced original as `*.container-backup`; the backend default of `adopt_remux` stays `keep_backup=true`), `repair_backup` (boolean, default true — GUI preference: whether the repair flow copies files into a backup session before applying fixes; the repair module itself never makes backups). Load returns `{}` on missing file, parse error, or non-object JSON. Save overwrites with indented (2-space) UTF-8 JSON; swallow errors. Re-read from disk on every access — no in-process cache. |
 | `library_cache.json` | See §3. Single slot, one library. |
 | `instrumentals.json` | `{"entries": {"<artist\|title>": {"title":…, "artist":…}}}`. Key = `lowercase(trim(artist)) + "\|" + lowercase(trim(title))` (artist first, original-case values preserved). See §6. |
 | `backups/<YYYYmmdd-HHMMSS>[-N]/` + `manifest.json` | File copies mirroring library tree + `{relative-path: absolute-source-path}` manifest. Keep max 5 sessions (delete oldest by name, newest-first sort). See §4.8. |
@@ -1072,9 +1072,11 @@ fixed_paths[], failures[]}`.
   align); for each cover index in range, sniff its current bytes and set
   `frame.mime` if sniffable; save once; `repaired=true` + info log. On error
   `error=str(error)` + warning log.
-- `scan_paths(paths)`: per path scan, `scanned+=1`, accumulate (`tag_keys`/
-  `covers` sums, `found→files_with_issues+=1`, `repaired→files_repaired+=1`
-  plus path, `error→failures+="name: error"`).
+- `scan_paths(paths, progress=null)`: per path scan, `scanned+=1`, accumulate
+  (`tag_keys`/`covers` sums, `found→files_with_issues+=1`,
+  `repaired→files_repaired+=1` plus path, `error→failures+="name: error"`);
+  call `progress(done_count, total_count)` after each file, swallowing its
+  errors. Returns `{summary, records}` — the GUI's read-only draft.
 - `repair_paths(paths, progress=null)` where
   `progress(done_count, total_count)`: same accumulation over `repair_file`
   (unexpected exceptions become `FileIssues(path, error)`); call progress
@@ -1083,8 +1085,12 @@ fixed_paths[], failures[]}`.
   `Checked <N> file(s); no problems found.` Else `Checked <N> file(s)` plus,
   when non-zero, `repaired <N> file(s)`, `removed <N> duplicate tag key(s)`,
   `fixed <N> cover MIME field(s)`, `<N> failed`, joined with `; ` plus `.`.
-- App wiring (contract): File → Repair scans all MP3s, backs up first, reports
-  scanned/changed/skipped. In a port, always back up before `repair_paths`.
+- App wiring (contract): File → Repair scans all MP3s (`scan_paths`), shows
+  the drafted fixes, and applies them only after the user confirms; a backup
+  session is made first unless the user turned backups off (`repair_backup`
+  setting, default on). Scan and apply both stream per-file progress and keep
+  running in the background. In a port, back up before `repair_paths` unless
+  the user explicitly opted out.
 
 ---
 

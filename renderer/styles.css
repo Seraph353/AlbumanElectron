@@ -86,11 +86,12 @@ body {
 .btn.danger-ghost { background: transparent; border-color: #4a2224; color: #ff9a9e; }
 .btn.danger-ghost:hover { background: #2a1517; }
 
-/* ---- FLAC Check button: circling outline while a background check runs,
-   then green (no issues) or red (issues) until the next run ---- */
+/* ---- FLAC Check / Repair buttons: circling outline while a background
+   run is in progress, then green (nothing to do) or red (attention)
+   until the next run ---- */
 @property --flac-ang { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
-.btn.flac-running { position: relative; border-color: transparent; }
-.btn.flac-running::before {
+.btn.flac-running, .btn.rep-running { position: relative; border-color: transparent; }
+.btn.flac-running::before, .btn.rep-running::before {
   content: ''; position: absolute; inset: -3px; border-radius: inherit; padding: 2px;
   background: conic-gradient(from var(--flac-ang), transparent 0 60%, var(--accent) 82%, #6df29b 92%, transparent 100%);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
@@ -100,12 +101,12 @@ body {
   animation: flac-circling 1.1s linear infinite;
 }
 @keyframes flac-circling { to { --flac-ang: 360deg; } }
-.btn.flac-ok { border-color: var(--accent); color: #7fe3a5; box-shadow: 0 0 12px rgba(29,185,84,.35); }
-.btn.flac-ok:hover { background: rgba(29,185,84,.14); }
-.btn.flac-bad { border-color: var(--danger); color: #ff9a9e; box-shadow: 0 0 12px rgba(229,72,77,.35); }
-.btn.flac-bad:hover { background: rgba(229,72,77,.14); }
+.btn.flac-ok, .btn.rep-ok { border-color: var(--accent); color: #7fe3a5; box-shadow: 0 0 12px rgba(29,185,84,.35); }
+.btn.flac-ok:hover, .btn.rep-ok:hover { background: rgba(29,185,84,.14); }
+.btn.flac-bad, .btn.rep-bad { border-color: var(--danger); color: #ff9a9e; box-shadow: 0 0 12px rgba(229,72,77,.35); }
+.btn.flac-bad:hover, .btn.rep-bad:hover { background: rgba(229,72,77,.14); }
 @media (prefers-reduced-motion: reduce) {
-  .btn.flac-running::before { animation: none; background: var(--accent); }
+  .btn.flac-running::before, .btn.rep-running::before { animation: none; background: var(--accent); }
 }
 
 /* ---- FLAC window: option checkboxes ---- */
@@ -131,7 +132,7 @@ body {
 .f-progress { display: flex; align-items: center; gap: 10px; margin: 10px 0 2px; }
 .f-progress[hidden] { display: none; }
 .f-bar { flex: 1; min-width: 120px; height: 6px; border-radius: 999px; background: #141414; border: 1px solid var(--border); overflow: hidden; }
-#f-bar-fill { height: 100%; width: 0; background: var(--accent); transition: width .2s ease; }
+#f-bar-fill, #r-bar-fill { height: 100%; width: 0; background: var(--accent); transition: width .2s ease; }
 .f-detail-head { display: flex; align-items: center; gap: 8px; margin: 12px 0 4px; }
 .chip.f-chip-error { background: #2a1517; border-color: #4a2224; color: #ff9a9e; }
 .chip.f-chip-warning { background: #2a2410; border-color: #4a3a14; color: #ffd76e; }
