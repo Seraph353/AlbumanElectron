@@ -36,6 +36,9 @@ behavioural spec it implements is [BACKEND.md](docs/BACKEND.md).
 - **FLAC check & remux**: identify the real container/codec of a file,
   verify (`flac -t` / decoded MD5), detect lossy sources by spectral shape
   (`--deep`), and losslessly remux FLAC-in-MP4 etc. into native FLAC.
+  In the app, Verify and Look for lossy source are on by default — a
+  header-only pass is the weakest version of the check; turn either off
+  for a faster scan. (The CLI keeps `-v`/`--deep` opt-in.)
   In the app a check keeps running in the background after you close the
   FLAC Check window: the toolbar button shows a circling outline while it
   runs, then turns green (no issues) or red (issues found) with the

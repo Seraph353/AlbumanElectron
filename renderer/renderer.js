@@ -1164,7 +1164,10 @@ async function openSettings() {
 // ---------- FLAC check state ----------
 // A run lives here rather than in the modal so it keeps going when the
 // window is closed; the toolbar button shows progress and the verdict.
-const flacCheck = { running: false, dir: '', verify: false, deep: false, done: 0, total: 0, reports: [], summary: null, error: '', tally: { all: 0, issues: 0, bad: 0, lossy: 0, remux: 0 } };
+// Verify and the lossy-source scan default ON: a header-only pass is the
+// weakest version of the check, and both degrade gracefully without
+// ffmpeg/flac ("not verified" notes instead of failures).
+const flacCheck = { running: false, dir: '', verify: true, deep: true, done: 0, total: 0, reports: [], summary: null, error: '', tally: { all: 0, issues: 0, bad: 0, lossy: 0, remux: 0 } };
 let flacModal = null; // live FLAC window element; stale once disconnected
 
 function flacHasIssues(sum) {
