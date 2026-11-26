@@ -83,9 +83,13 @@ function handle(channel, fn) {
 
 // ---- backend worker bridge ----
 // All backend calls (scans, tag writes, ffmpeg/flac subprocesses, network
-// fetches) run in a Worker thread; the main thread only brokers IPC, so the
-// window stays responsive no matter how long the work takes.
-let backendWorker = null;
+// fetches) run in Worker threads; the main thread only brokers IPC, so the
+// window stays responsive no matter how long the work takes. The pool size
+// comes from the worker_threads setting (default 1 = the original single
+// worker): each call goes to the least-loaded live worker, so heavy actions
+// overlap. A crashed worker rejects only its own pending calls; the next
+// call respawns a replacement.
+let backendWorkers = []; // { worker, pending: Set<call id> }
 let workerCallSeq = 0;
 const pendingWorkerCalls = new Map();
 // Streamed worker progress is routed per channel: the FLAC check and the
@@ -96,14 +100,23 @@ const PROGRESS_EVENTS = {
   'repair:repairPaths': 'repair:progress',
 };
 
-function rejectPendingWorkerCalls(err) {
-  for (const [, p] of pendingWorkerCalls) p.reject(err);
-  pendingWorkerCalls.clear();
+function desiredWorkerCount() {
+  const n = Number(util.loadSettings().worker_threads);
+  return Number.isFinite(n) ? Math.min(16, Math.max(1, Math.floor(n))) : 1;
 }
-function backendWorkerInstance() {
-  if (backendWorker) return backendWorker;
-  backendWorker = new Worker(path.join(__dirname, 'src', 'backend-worker.js'));
-  backendWorker.on('message', (msg) => {
+function failWorker(entry, err) {
+  if (!backendWorkers.includes(entry)) return;
+  backendWorkers = backendWorkers.filter((w) => w !== entry);
+  for (const id of entry.pending) {
+    const p = pendingWorkerCalls.get(id);
+    if (p) p.reject(err);
+    pendingWorkerCalls.delete(id);
+  }
+  entry.pending.clear();
+}
+function spawnBackendWorker() {
+  const entry = { worker: new Worker(path.join(__dirname, 'src', 'backend-worker.js')), pending: new Set() };
+  entry.worker.on('message', (msg) => {
     // streamed progress update (same call id, final reply still pending)
     if (msg && msg.progress) {
       const ev = PROGRESS_EVENTS[msg.channel];
@@ -112,16 +125,28 @@ function backendWorkerInstance() {
     }
     const p = pendingWorkerCalls.get(msg.id);
     if (!p) return;
+    entry.pending.delete(msg.id);
     pendingWorkerCalls.delete(msg.id);
     if (msg.ok) p.resolve(msg.result);
     else p.reject(new Error(msg.error));
   });
-  backendWorker.on('error', (err) => rejectPendingWorkerCalls(err));
-  backendWorker.on('exit', () => {
-    backendWorker = null; // next call respawns a fresh worker
-    rejectPendingWorkerCalls(new Error('backend worker exited'));
-  });
-  return backendWorker;
+  entry.worker.on('error', (err) => failWorker(entry, err));
+  entry.worker.on('exit', () => failWorker(entry, new Error('backend worker exited')));
+  return entry;
+}
+function backendWorkerForCall() {
+  const want = desiredWorkerCount();
+  while (backendWorkers.length < want) backendWorkers.push(spawnBackendWorker());
+  // shrink only by retiring idle extras — busy workers finish their calls
+  for (let i = backendWorkers.length - 1; i >= 0 && backendWorkers.length > want; i--) {
+    const w = backendWorkers[i];
+    if (!w.pending.size) {
+      backendWorkers.splice(i, 1);
+      try { w.worker.terminate(); } catch {}
+    }
+  }
+  // least-loaded live worker keeps concurrent calls spreading evenly
+  return backendWorkers.reduce((a, b) => (b.pending.size < a.pending.size ? b : a));
 }
 // prepare(...args) runs here in main (trust checks, root tracking) and
 // returns the argument list to forward; it may throw to reject the call.
@@ -129,11 +154,12 @@ function handleWorker(channel, prepare) {
   ipcMain.handle(channel, async (_evt, ...args) => {
     try {
       const fwd = prepare ? prepare(...args) : args;
-      const worker = backendWorkerInstance();
+      const entry = backendWorkerForCall();
       const id = ++workerCallSeq;
       const result = await new Promise((resolve, reject) => {
         pendingWorkerCalls.set(id, { resolve, reject });
-        worker.postMessage({ id, channel, args: fwd });
+        entry.pending.add(id);
+        entry.worker.postMessage({ id, channel, args: fwd });
       });
       return { ok: true, result };
     } catch (err) {

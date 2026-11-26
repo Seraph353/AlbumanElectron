@@ -902,8 +902,26 @@ function annotateAlbumContext(reps) {
     }
   }
 }
+// Bounded-concurrency mapper that preserves list order: lane workers pull
+// the next index and results land in their original positions.
+async function mapLimit(items, limit, fn) {
+  if (!(limit > 1) || items.length <= 1) {
+    const out = [];
+    for (const it of items) out.push(await fn(it));
+    return out;
+  }
+  const out = new Array(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  }));
+  return out;
+}
 async function checkPaths(paths, opts = {}) {
-  const { extensions = null, verify = false, deep = false, progress = null, onReport = null } = opts || {};
+  const { extensions = null, verify = false, deep = false, concurrency = 1, progress = null, onReport = null } = opts || {};
   const files = [];
   for (const p of (paths || [])) files.push(...iterAudioFiles(p, extensions));
   const summary = { scanned: 0, ok: 0, suspect: 0, bad: 0, lossy: 0, not_lossless_claimed: 0, need_remux: 0, unverifiable: 0, reports: [] };
@@ -919,8 +937,11 @@ async function checkPaths(paths, opts = {}) {
     cur.push(f);
   }
   for (const batch of batches) {
-    const reps = [];
-    for (const f of batch) reps.push(await probe(f, { verify, deep }));
+    // concurrency > 1 probes several files of the batch at once — probe is
+    // subprocess-bound (ffprobe/ffmpeg/flac), so lanes overlap naturally.
+    // mapLimit preserves list order, so emission order and the album-context
+    // annotation below are unchanged.
+    const reps = await mapLimit(batch, concurrency, (f) => probe(f, { verify, deep }));
     if (deep) annotateAlbumContext(reps);
     for (const rep of reps) {
       n++;

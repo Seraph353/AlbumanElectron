@@ -38,10 +38,13 @@ renderer (sandboxed, untrusted)          main (broker)           backend worker
 
 - **Main never runs backend code.** Every `library:*`, `tags:*`, `lyrics:*`,
   `art:*`, `flaccheck:*`, `calibrate:*`, `remux:*`, `repair:*`, `changes:*`,
-  `sources:*` channel is forwarded to the worker via a pending-call map. Only
+  `sources:*` channel is forwarded to a **pool of worker threads** via a
+  pending-call map. The pool size comes from the `worker_threads` setting
+  (default 1 = a single worker); each call goes to the least-loaded live
+  worker so heavy actions overlap, and a crashed worker rejects only its
+  own pending calls (the next call respawns it). Only
   Electron-bound channels stay in main: dialogs, `shell:*`,
   `fs:readImageB64`, `fs:deleteFile`, `settings:*`, `library:renameArtist`.
-  A worker crash rejects pending calls and the next call respawns it.
 - **The renderer is untrusted.** `contextIsolation: true`,
   `nodeIntegration: false`, a CSP in `index.html`, navigation and popups
   denied, and a channel allowlist in `preload.js`.

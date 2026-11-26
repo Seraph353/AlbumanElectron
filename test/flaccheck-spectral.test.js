@@ -129,6 +129,34 @@ describe('album-context corroboration (pure rules)', () => {
   });
 });
 
+describe('check_paths concurrency (order-preserving parallel probe)', () => {
+  it('emits reports in sorted order and summarises identically at any concurrency', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'albuman-conc-'));
+    const files = [];
+    for (const d of ['A', 'B']) {
+      fs.mkdirSync(path.join(root, d), { recursive: true });
+      for (let i = 0; i < 4; i++) {
+        const p = path.join(root, d, `t${i}.flac`);
+        fs.writeFileSync(p, Buffer.from([0xff, 0xfb, 0x90, 0x00, 0x00, 0x00, 0x00, 0x00]));
+        files.push(p);
+      }
+    }
+    const run = async (concurrency) => {
+      const order = [];
+      const sum = await fc.checkPaths([root], { concurrency, onReport: (_s, rep) => order.push(rep.path) });
+      return { order, sum };
+    };
+    const seq = await run(1);
+    const par = await run(4);
+    const sorted = [...files].sort((a, b) => a.toLowerCase() < b.toLowerCase() ? -1 : 1);
+    assert.deepStrictEqual(seq.order, sorted, 'sequential emission must stay sorted');
+    assert.deepStrictEqual(par.order, sorted, 'concurrent emission must preserve the sorted order');
+    assert.strictEqual(par.sum.scanned, files.length);
+    assert.strictEqual(par.sum.reports.length, files.length);
+    assert.deepStrictEqual(par.sum, seq.sum, 'concurrency must not change the summary or reports');
+  });
+});
+
 describe('spectral heuristic (synthetic audio)', () => {
   const DUR = 30;
   const make = (dir, name, extraOut = [], extraIn = []) => {

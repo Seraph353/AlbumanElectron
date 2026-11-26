@@ -80,6 +80,25 @@ function allAlbums() {
   return out;
 }
 
+// Heavy library-wide loops and the FLAC check read the worker_threads
+// setting (1–16, default 1): with more than one, several IPC calls run at
+// once, each landing on its own backend worker thread in main's pool.
+function clampThreads(n) {
+  return Number.isFinite(n) ? Math.min(16, Math.max(1, Math.floor(n))) : 1;
+}
+function threadLimit() {
+  return clampThreads(Number(state.settings && state.settings.worker_threads));
+}
+// Bounded-concurrency forEach: lanes pull the next item until the list is
+// exhausted. limit 1 keeps the original strictly sequential behaviour.
+async function poolEach(items, limit, fn) {
+  if (!(limit > 1) || items.length <= 1) { for (const it of items) await fn(it); return; }
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) await fn(items[next++]);
+  }));
+}
+
 // ---------- tree ----------
 function trackCounts(album) {
   let missLrc = 0, missTags = 0, untag = 0;
@@ -621,8 +640,8 @@ async function fetchAllMissing() {
   state.lyricsStop = false;
   $('btn-lyrics-stop').disabled = false;
   let done = 0;
-  for (const t of tracks) {
-    if (state.lyricsStop) break;
+  await poolEach(tracks, threadLimit(), async (t) => {
+    if (state.lyricsStop) return;
     $('lyrics-progress').textContent = `Fetching ${done + 1}/${tracks.length}: ${t.title}`;
     const r = await api('lyrics:fetch', { title: t.title, artist: t.artist, album: t.album, duration: t.duration }, false);
     if (r.status === 'ok' && r.source === 'lrclib') {
@@ -633,7 +652,7 @@ async function fetchAllMissing() {
       t.pending_lyrics = r.text; t.pending_source = r.source; t.pending_url = r.url;
     } else if (r.status === 'instrumental') t.instrumental = true;
     done++;
-  }
+  });
   $('btn-lyrics-stop').disabled = true;
   $('lyrics-progress').textContent = `done ${done}/${tracks.length}`;
   refreshLyricsTab(); renderTree();
@@ -1049,6 +1068,10 @@ async function openSettings() {
     <h4 class="s-head">Behaviour</h4>
     <label class="s-check"><input id="s-choose" type="checkbox" ${s.choose_mode ? 'checked' : ''}> Choose mode (pick art per source instead of taking the first hit)</label>
     <label class="s-check"><input id="s-remux-backup" type="checkbox" ${s.remux_keep_backup ? 'checked' : ''}> Keep remux backups (preserve originals replaced by remuxes as *.container-backup)</label>
+    <label class="s-check s-threads">Worker threads for heavy actions:
+      <input id="s-threads" type="number" min="1" max="16" step="1" value="${clampThreads(Number(s.worker_threads))}">
+      <span class="muted">1–16 — more threads run FLAC checks and bulk fetches in parallel (more CPU)</span>
+    </label>
     <div class="row"><button id="m-ok" class="primary">Save</button><button id="m-cancel">Cancel</button><span id="s-err" class="muted"></span></div>`);
   const err = m.querySelector('#s-err');
 
@@ -1149,6 +1172,7 @@ async function openSettings() {
       custom_sources: model.custom,
       choose_mode: m.querySelector('#s-choose').checked,
       remux_keep_backup: m.querySelector('#s-remux-backup').checked,
+      worker_threads: clampThreads(Number(m.querySelector('#s-threads').value)),
     };
     for (const [key, title] of SETTINGS_CATS) {
       const ids = model.lists[key].filter(r => r.on).map(r => r.id);
@@ -1412,7 +1436,7 @@ async function runFlacCheck(dir, verify, deep) {
   renderFlacResults();
   status(`FLAC check running on ${dir}…`);
   try {
-    const sum = await api('flaccheck:checkPaths', [dir], { verify, deep });
+    const sum = await api('flaccheck:checkPaths', [dir], { verify, deep, concurrency: threadLimit() });
     flacCheck.summary = sum;
     flacCheck.reports = sum.reports || [];
     flacTallyReset();
@@ -2172,16 +2196,16 @@ function openBulk() {
     out('Fetching…');
     try {
       let n = 0;
-      for (const { album } of allAlbums()) {
-        for (const t of (album.tracks || []).filter(t => !t.lrc_path && !t.instrumental)) {
-          const r = await api('lyrics:fetch', { title: t.title, artist: t.artist, album: t.album, duration: t.duration }, false);
-          if (r.status === 'ok' && r.source === 'lrclib') {
-            const dest = await api('lyrics:lrcPath', t.path);
-            await api('lyrics:writeLrc', dest, r.text);
-            t.lrc_path = dest; n++;
-          }
+      const tracks = [];
+      for (const { album } of allAlbums()) for (const t of (album.tracks || [])) if (!t.lrc_path && !t.instrumental) tracks.push(t);
+      await poolEach(tracks, threadLimit(), async (t) => {
+        const r = await api('lyrics:fetch', { title: t.title, artist: t.artist, album: t.album, duration: t.duration }, false);
+        if (r.status === 'ok' && r.source === 'lrclib') {
+          const dest = await api('lyrics:lrcPath', t.path);
+          await api('lyrics:writeLrc', dest, r.text);
+          t.lrc_path = dest; n++;
         }
-      }
+      });
       out(`fetched ${n}`); renderTree(); refreshAllTabs();
     } catch (e) {
       out(`fetch failed: ${String((e && e.message) || e)}`);
@@ -2191,10 +2215,11 @@ function openBulk() {
     out('Downloading…');
     try {
       let n = 0;
-      for (const { album } of allAlbums()) {
+      const albums = allAlbums().map(({ album }) => album);
+      await poolEach(albums, threadLimit(), async (album) => {
         const r = await api('art:fetchAlbum', album.folder, album.artist, album.name, false).catch(() => null);
         if (r && r.saved) { album.art_file = r.dest; n++; }
-      }
+      });
       out(`downloaded ${n}`); refreshAllTabs();
     } catch (e) {
       out(`download failed: ${String((e && e.message) || e)}`);
@@ -2204,13 +2229,14 @@ function openBulk() {
     out('Embedding…');
     try {
       let n = 0;
-      for (const { album } of allAlbums()) {
-        if (!album.art_file) continue;
+      const albums = allAlbums().map(({ album }) => album);
+      await poolEach(albums, threadLimit(), async (album) => {
+        if (!album.art_file) return;
         const img = await api('fs:readImageB64', album.art_file).catch(() => null);
         const b64 = imgB64(img);
-        if (!b64) continue;
+        if (!b64) return;
         for (const t of (album.tracks || [])) if (await api('art:embed', t.path, b64).catch(() => false)) n++;
-      }
+      });
       out(`embedded ${n}`);
     } catch (e) {
       out(`embed failed: ${String((e && e.message) || e)}`);

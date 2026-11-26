@@ -116,7 +116,7 @@ with “create parents as needed, no error if exists”; ignore creation errors.
 
 | Path | Format / behaviour |
 |---|---|
-| `settings.json` | JSON object. Known keys: `last_root` (string path), window geometry/zoom, sash fractions, `lyrics_sources`/`album_art_sources`/`artist_art_sources` (ordered string id lists), `custom_sources` (array of objects), `choose_mode` (boolean), `remux_keep_backup` (boolean, default false — GUI preference: whether adopting a remux preserves the replaced original as `*.container-backup`; the backend default of `adopt_remux` stays `keep_backup=true`), `repair_backup` (boolean, default true — GUI preference: whether the repair flow copies files into a backup session before applying fixes; the repair module itself never makes backups). Load returns `{}` on missing file, parse error, or non-object JSON. Save overwrites with indented (2-space) UTF-8 JSON; swallow errors. Re-read from disk on every access — no in-process cache. |
+| `settings.json` | JSON object. Known keys: `last_root` (string path), window geometry/zoom, sash fractions, `lyrics_sources`/`album_art_sources`/`artist_art_sources` (ordered string id lists), `custom_sources` (array of objects), `choose_mode` (boolean), `remux_keep_backup` (boolean, default false — GUI preference: whether adopting a remux preserves the replaced original as `*.container-backup`; the backend default of `adopt_remux` stays `keep_backup=true`), `repair_backup` (boolean, default true — GUI preference: whether the repair flow copies files into a backup session before applying fixes; the repair module itself never makes backups), `worker_threads` (integer, default 1, clamped 1–16 — GUI preference: size of the backend worker pool in main; 1 = a single worker, the original behaviour; heavy per-file work such as FLAC probing additionally accepts a per-call concurrency). Load returns `{}` on missing file, parse error, or non-object JSON. Save overwrites with indented (2-space) UTF-8 JSON; swallow errors. Re-read from disk on every access — no in-process cache. |
 | `library_cache.json` | See §3. Single slot, one library. |
 | `instrumentals.json` | `{"entries": {"<artist\|title>": {"title":…, "artist":…}}}`. Key = `lowercase(trim(artist)) + "\|" + lowercase(trim(title))` (artist first, original-case values preserved). See §6. |
 | `backups/<YYYYmmdd-HHMMSS>[-N]/` + `manifest.json` | File copies mirroring library tree + `{relative-path: absolute-source-path}` manifest. Keep max 5 sessions (delete oldest by name, newest-first sort). See §4.8. |
@@ -1399,7 +1399,8 @@ returns `[itself]` (no extension filtering); a directory is walked
 recursively (sorted) and every regular file kept whose lowercased suffix is in
 `extensions` (dot-normalised set) when given, else in `AUDIO_EXTENSIONS`
 (§9.1; deliberately broad so a lossy file hiding in a FLAC folder is found).
-`check_paths(paths, extensions, verify, deep, progress, on_report)` →
+`check_paths(paths, extensions, verify, deep, concurrency, progress,
+on_report)` →
 `CheckSummary{scanned, ok, suspect, bad, lossy, not_lossless_claimed,
 need_remux, unverifiable, reports[]}`: per file `probe`; `ok/suspect/bad`
 count `status == info/warning/error`; `lossy` counts `is_lossy`;
@@ -1408,7 +1409,11 @@ whose lossless is not true; `unverifiable` counts `verify.ok` null. When
 `deep` is set, files are probed in per-directory batches (the file list is
 sorted, so each directory's files are contiguous) and each batch is passed
 through `annotate_album_context` (§9.4) before its reports are emitted;
-emission order and the callback contract are unchanged. `progress
+emission order and the callback contract are unchanged. `concurrency`
+(default 1) probes up to that many files of a directory batch at once —
+probe is subprocess-bound (ffprobe/ffmpeg/flac), so lanes overlap
+naturally; results keep list order, so emission order and the
+album-context annotation are unchanged. `progress
 (n,total)` is best-effort (errors swallowed); `on_report(summary, report, n,
 total)` is called with the running summary and any exception it raises escapes
 (this is how a UI cancels a long scan while keeping collected rows).
