@@ -902,6 +902,11 @@ body[data-mode="player"] #app { display: none; }
 #p-full[hidden] { display: none; }
 body[data-pfull="1"] #p-main { display: none; }
 body[data-pfull="1"] #p-nav { display: none; }
+/* #p-np precedes #p-full in the DOM, so once #p-main is display:none the
+   bar would land at the TOP of the flex column; swap it below the pane.
+   z-index keeps the bar above the pane's composited layer (will-change
+   promotes it, which would otherwise paint over the bar mid-slide). */
+body[data-pfull="1"] #p-np { order: 2; position: relative; z-index: 2; }
 /* fullscreen player: slides up from the bottom behind the player bar
    (YTM-style). #p-main and #p-full are both flex:1 siblings, so #p-main
    must be display:none from the first frame — keeping it visible during
