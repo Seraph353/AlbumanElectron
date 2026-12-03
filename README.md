@@ -255,10 +255,12 @@ stream-copies (never re-encodes) and verifies the result before publishing.
 npm test
 ```
 
-90 tests: tag vocabulary and ID3 splicing, library parsing, cache round-trips
+260 tests: tag vocabulary and ID3 splicing, library parsing, cache round-trips
 and incremental rescan, backup/restore, the backend worker bridge, the IPC
-trust boundary, the FLAC spectrogram/spectral heuristic, and detector
-calibration (threshold search, profile persistence and fallback). ffmpeg-dependent
+trust boundary, the FLAC spectrogram/spectral heuristic, detector
+calibration (threshold search, profile persistence and fallback), and the
+media player (streaming protocol validation, queue model, session
+persistence, playlists, visualizer registry, MPRIS helpers). ffmpeg-dependent
 tests skip gracefully when ffmpeg is absent.
 
 The spectral heuristic additionally has an end-to-end harness:

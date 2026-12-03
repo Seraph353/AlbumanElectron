@@ -150,8 +150,15 @@ implemented; the Tier A cross-project feature set (C01–C09, C13–C15, C21)
 is implemented — see §7 above and [CROSS_PROJECT_IDEAS.md](CROSS_PROJECT_IDEAS.md) §9;
 the FLAC Check window has the background-run/progress/annotated-spectrogram
 overhaul, the verify-then-adopt remux review flow, the Settings source
-manager (Q9) and the detector-training menu overhaul;
-**187/187 tests pass**; `npm audit` shows 7 advisories (6 moderate + 1
+manager (Q9) and the detector-training menu overhaul; and the **media
+player feature set** (owner-requested, §7 phases 1–6) is complete:
+manager/player mode separation, `albuman-media://` streaming, persistent
+queue, per-root playlists, YTM-style queue drawer with popout, the
+visualizer framework and MPRIS2 media keys. The player shell's Playlists
+nav item is fully implemented (phase 4); a future polish pass could add
+playlist artwork tiles beyond the first album's cover and drag-import of
+tracks in the manager (the ↑/↓ buttons cover reordering today).
+**260/260 tests pass**; `npm audit` shows 7 advisories (6 moderate + 1
 high) all in the `electron-builder` **dev** chain (`tar`/`minimatch`,
 newly published upstream against the existing lockfile; the breaking
 `electron-builder@25.1.0` downgrade remains deliberately not taken —
