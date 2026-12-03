@@ -19,13 +19,14 @@ const channels = [
   'calibrate:run', 'calibrate:judge', 'calibrate:learn', 'calibrate:profile', 'calibrate:save', 'calibrate:reset',
   'remux:plan', 'remux:run', 'remux:adopt', 'remux:discard',
   'changes:draft', 'changes:append',
+  'jobs:cancel',
   'dialog:openFolder', 'dialog:openImage',
   'shell:open', 'shell:openExternal', 'fs:readImageB64', 'fs:deleteFile',
   'update:check', 'update:commits', 'update:install',
 ];
 
 // main → renderer event channels (streamed updates, not request/reply)
-const eventChannels = ['flaccheck:progress', 'repair:progress', 'calibrate:progress', 'update:state'];
+const eventChannels = ['flaccheck:progress', 'repair:progress', 'calibrate:progress', 'update:state', 'job:progress'];
 
 contextBridge.exposeInMainWorld('albuman', {
   invoke: (channel, ...args) => {

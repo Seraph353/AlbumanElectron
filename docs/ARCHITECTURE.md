@@ -85,6 +85,7 @@ All channels return the same envelope: `{ok: true, result}` or
 | `src/backend/library.js` | 400 | Scan `<root>/<Artist>/<Album>/`, per-root cache v4, incremental rescan, canonical `.lrc` path |
 | `src/backend/tags.js` | 1191 | 22-field abstraction over 4 tag formats, ID3 splicer, backups |
 | `src/backend/http.js` | ~120 | Shared HTTP wrapper (C10): per-host rate limit + Retry-After retry, timeouts, persistent lookup cache (24 h TTL, 1000 entries) |
+| `src/backend/jobs.js` | ~60 | Generic long-job runner (C11): cooperative cancel by token, determinate progress with ETA, stop-after-current-item semantics; cancel broadcasts from main to every worker as a control message |
 | `src/backend/lyrics.js` | ~370 | `.lrc` sidecars, embedded↔sidecar round-trip, LRCLib/Genius chain, instrumental DB |
 | `src/backend/art.js` | ~525 | Art sources, download/validate, extract/embed (mkdtemp for ffmpeg); fetches route through `http.js` |
 | `src/backend/mb.js` | ~72 | MusicBrainz release search/lookup mapped to the tag vocabulary (cached via `http.js`) |

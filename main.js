@@ -99,7 +99,8 @@ let workerCallSeq = 0;
 const pendingWorkerCalls = new Map();
 // Streamed worker progress is routed per channel: the FLAC check, the
 // repair scan/apply runs and the detector-training measurements each have
-// their own renderer event.
+// their own renderer event. Any other channel's progress lands on the
+// generic job:progress event (C11) tagged with its channel name.
 const PROGRESS_EVENTS = {
   'flaccheck:checkPaths': 'flaccheck:progress',
   'repair:scanPaths': 'repair:progress',
@@ -127,8 +128,11 @@ function spawnBackendWorker() {
   entry.worker.on('message', (msg) => {
     // streamed progress update (same call id, final reply still pending)
     if (msg && msg.progress) {
-      const ev = PROGRESS_EVENTS[msg.channel];
-      if (ev && mainWindow) mainWindow.webContents.send(ev, msg.progress);
+      const ev = PROGRESS_EVENTS[msg.channel] || 'job:progress';
+      if (mainWindow) {
+        mainWindow.webContents.send(ev,
+          ev === 'job:progress' ? { ...msg.progress, channel: msg.channel } : msg.progress);
+      }
       return;
     }
     const p = pendingWorkerCalls.get(msg.id);
@@ -279,6 +283,16 @@ handleWorker('flaccheck:spectrogram');
 handleWorker('flaccheck:resetCache');
 // Shared online-lookup cache reset (C10) — no paths, no trust rule.
 handleWorker('http:resetCache');
+
+// Long-job cancellation (C11): broadcast a control message to every live
+// worker; each cancels its own matching token. The job's runner stops
+// after the current item (never mid-item). No paths, no trust rule.
+handle('jobs:cancel', (token) => {
+  for (const e of backendWorkers) {
+    try { e.worker.postMessage({ control: 'cancel', token: String(token == null ? '' : token) }); } catch {}
+  }
+  return true;
+});
 
 // Calibration corpus folders come from native dialogs (or the library
 // root); anything else is refused so the renderer can't point the worker

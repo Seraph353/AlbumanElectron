@@ -108,9 +108,31 @@ const handlers = {
 
   'changes:draft': (logPath, libRoot) => backend.changes.draftChanges(logPath, libRoot),
   'changes:append': (logPath, draft) => backend.changes.appendDraft(logPath, draft),
+
+  // Generic job runner (C11). jobs:demo is the bridge test channel — it
+  // paces runItems() so cancel semantics can be exercised end-to-end.
+  'jobs:demo': async (items, token, emit) => {
+    const job = backend.jobs.createJob(token);
+    try {
+      const r = await backend.jobs.runItems(items, async (n) => {
+        for (let i = 0; i < 6; i++) {
+          backend.jobs.checkCancelled(job);
+          await backend.jobs.sleep(20);
+        }
+        return n * 2;
+      }, { job, emit: (p) => emit({ ...p, token }), onItem: (n) => n });
+      return r;
+    } finally { backend.jobs.releaseJob(job); }
+  },
 };
 
+// Control messages (no reply): cancel a running long-job token (C11).
+function handleControl(msg) {
+  if (msg && msg.control === 'cancel') backend.jobs.cancelJob(msg.token);
+}
+
 parentPort.on('message', async (msg) => {
+  if (msg && msg.control) { handleControl(msg); return; }
   const { id, channel, args } = msg || {};
   const fn = handlers[channel];
   if (!fn) {

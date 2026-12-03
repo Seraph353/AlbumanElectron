@@ -3,6 +3,7 @@ module.exports = {
   util: require('./util'),
   paths: require('./paths'),
   http: require('./http'),
+  jobs: require('./jobs'),
   sources: require('./sources'),
   tags: require('./tags'),
   lyrics: require('./lyrics'),
