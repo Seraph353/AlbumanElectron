@@ -42,11 +42,12 @@ function modal(html) {
 }
 function closeModal() { $('modal-root').innerHTML = ''; }
 
-// ---------- playback (mini bar, Phase 1) ----------
-// The engine lives in player-engine.js; this wires it to the manager
-// shell's mini bar and to the album banner's Play button. Track refs are
-// built from the scan model — the streaming protocol re-validates every
-// path against the library root in main regardless.
+// ---------- Now playing sidebar (manager mode, view-only) ----------
+// The engine lives in player-engine.js. Mode separation (owner rule):
+// the manager shell only *observes* a running playback session — this
+// collapsible sidebar shows the current track and the queue read-only.
+// There is deliberately no play/queue/transport control here; everything
+// that starts or steers playback lives in the player shell.
 const pbFmt = (s) => {
   if (!Number.isFinite(s) || s < 0) return '0:00';
   s = Math.floor(s);
@@ -54,55 +55,60 @@ const pbFmt = (s) => {
   const two = (n) => String(n).padStart(2, '0');
   return h ? `${h}:${two(m % 60)}:${two(s % 60)}` : `${m}:${two(s % 60)}`;
 };
-let pbSeeking = false;
-function wirePlayer() {
-  const bar = $('playerbar');
-  const seek = $('pb-seek'), vol = $('pb-vol');
-  $('pb-play').onclick = () => playerEngine.toggle();
-  $('pb-next').onclick = () => playerEngine.next();
-  $('pb-prev').onclick = () => playerEngine.prev();
-  $('pb-mute').onclick = () => playerEngine.toggleMute();
-  seek.addEventListener('input', () => {
-    pbSeeking = true;
-    const d = playerEngine.snapshot().duration;
-    $('pb-pos').textContent = pbFmt((seek.value / 1000) * (d || 0));
+let qsQueueStamp = -1;
+function renderQueueSideList(queue) {
+  const ol = $('qs-list');
+  ol.innerHTML = '';
+  const curItem = queue.pos >= 0 ? queue.order[queue.pos] : -1;
+  queue.order.forEach((itemIdx, orderPos) => {
+    const t = queue.items[itemIdx];
+    if (!t) return;
+    const li = document.createElement('li');
+    li.textContent = t.title || t.path.split('/').pop();
+    if (itemIdx === curItem) li.className = 'cur';
+    else if (queue.pos >= 0 && orderPos < queue.pos) li.className = 'past';
+    ol.appendChild(li);
   });
-  seek.addEventListener('change', () => {
-    const d = playerEngine.snapshot().duration;
-    playerEngine.seek((seek.value / 1000) * (d || 0));
-    pbSeeking = false;
-  });
-  vol.addEventListener('input', () => playerEngine.setVolume(vol.value / 100));
+}
+function wireQueueSide() {
+  const side = $('queueside');
+  $('qs-hide').onclick = () => {
+    $('qs-panel').hidden = true;
+    $('qs-collapsed').hidden = false;
+  };
+  $('qs-collapsed').onclick = () => {
+    $('qs-collapsed').hidden = true;
+    $('qs-panel').hidden = false;
+  };
   playerEngine.on((s, ev, detail) => {
-    if (s.current) bar.hidden = false;
-    $('pb-play').textContent = s.playing ? '⏸' : '▶';
-    $('pb-mute').textContent = s.muted ? '🔇' : '🔊';
+    if (!s.hasSession) { side.hidden = true; return; }
+    side.hidden = false;
     const t = s.current;
-    $('pb-title').textContent = t ? (t.title || t.path.split('/').pop()) : '—';
-    $('pb-sub').textContent = t ? [t.artist, t.album].filter(Boolean).join(' · ') : '';
-    $('pb-dur').textContent = pbFmt(s.duration);
-    if (!pbSeeking) {
-      $('pb-pos').textContent = pbFmt(s.position);
-      seek.value = s.duration ? String(Math.round((s.position / s.duration) * 1000)) : '0';
+    $('qs-title').textContent = t ? (t.title || t.path.split('/').pop()) : '—';
+    $('qs-sub').textContent = t ? [t.artist, t.album].filter(Boolean).join(' · ') : '';
+    $('qs-state').textContent = s.playing ? 'playing' : 'paused';
+    $('qs-time').textContent = `${pbFmt(s.position)} / ${pbFmt(s.duration)}`;
+    const stamp = `${s.queue.items.length}:${s.queue.pos}:${s.queue.shuffle}:${s.queue.repeat}:${s.queue.seed}`;
+    if (stamp !== qsQueueStamp) {
+      qsQueueStamp = stamp;
+      renderQueueSideList(s.queue);
     }
     if (ev === 'error') status(String(detail || 'playback error'));
   });
-  $('btn-album-play').onclick = () => {
-    const b = state.curAlbum;
-    if (!b) return;
-    const tracks = (b.tracks || []).map(t => ({
-      path: t.path, title: t.title, artist: t.artist || b.artist,
-      album: t.album || b.name, duration: t.duration || 0,
-    }));
-    if (!tracks.length) return;
-    playerEngine.play(tracks, 0);
-    status(`Playing ${b.name} — ${(b.tracks || []).length} track(s).`);
-  };
+}
+// Sessions are per-root: only a state saved under the currently opened
+// root is restored (paused at the saved position — restoring never
+// autoplays, the user presses play in the player shell).
+async function restorePlayerSession() {
+  try {
+    const st = await api('player:loadState');
+    if (st && st.root === state.root) playerEngine.restore(st);
+  } catch {}
 }
 
 // ---------- startup ----------
 async function init() {
-  wireToolbar(); wireTabs(); wireAlbumArt(); wireArtistArt(); wireLyrics(); wireTags(); wireUpdates(); wirePlayer();
+  wireToolbar(); wireTabs(); wireAlbumArt(); wireArtistArt(); wireLyrics(); wireTags(); wireUpdates(); wireQueueSide();
   const rc = $('issues-recompute');
   if (rc) rc.onclick = () => refreshIssues();
   const ex = $('issues-export');
@@ -136,9 +142,11 @@ async function loadRoot(root, useCache = true) {
   state.curArtist = null; state.curAlbum = null;
   $('root-label').textContent = root;
   try { state.settings = await api('settings:merge', { last_root: root }); } catch {}
+  playerEngine.setRoot(root);
   renderTree();
   refreshAllTabs();
   status(`Loaded ${state.artists.length} artist(s) from ${root}.`);
+  restorePlayerSession();
 }
 
 function allAlbums() {

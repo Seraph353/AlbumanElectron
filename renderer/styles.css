@@ -610,25 +610,32 @@ code { background: var(--bg-sunken); padding: 1px 6px; border-radius: 6px; }
 
 #statusbar { padding: 8px 20px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); background: var(--bg-deep); }
 
-/* ---- mini player bar (playback, Phase 1) ---- */
-#playerbar {
-  display: flex; align-items: center; gap: 8px;
-  padding: 8px 16px; border-top: 1px solid var(--border);
-  background: var(--bg-deep);
+/* ---- Now playing sidebar (manager mode, view-only) ---- */
+#queueside { flex: 0 0 auto; min-width: 0; display: flex; }
+#queueside[hidden] { display: none; }
+#qs-collapsed {
+  writing-mode: vertical-rl; padding: 12px 6px; cursor: pointer;
+  background: var(--bg-deep); border-left: 1px solid var(--border);
+  color: var(--muted); font-size: 12px; letter-spacing: 1px;
 }
-#playerbar[hidden] { display: none; }
-.pb-btn {
-  background: transparent; border: none; color: var(--fg);
-  font-size: 16px; cursor: pointer; padding: 4px 6px; border-radius: 6px;
-  line-height: 1;
+#qs-collapsed:hover { color: var(--fg); }
+#qs-panel {
+  width: 240px; display: flex; flex-direction: column;
+  background: var(--bg-deep); border-left: 1px solid var(--border);
+  padding: 10px 12px; gap: 6px; overflow: hidden;
 }
-.pb-btn:hover { background: var(--hover); }
-.pb-meta { min-width: 160px; max-width: 280px; margin: 0 4px; }
-.pb-title { font-size: 13px; font-weight: 600; }
-.pb-sub { font-size: 11px; }
-.pb-time { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 40px; text-align: center; }
-#pb-seek { flex: 1; accent-color: var(--accent); min-width: 120px; }
-#pb-vol { width: 90px; accent-color: var(--accent); }
+.qs-head { display: flex; align-items: center; justify-content: space-between; }
+.qs-label { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); }
+.qs-x { background: transparent; border: none; color: var(--muted); cursor: pointer; font-size: 14px; padding: 2px 6px; border-radius: 6px; }
+.qs-x:hover { color: var(--fg); background: var(--hover); }
+.qs-title { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#qs-state { font-size: 11px; }
+#qs-time { font-size: 11px; font-variant-numeric: tabular-nums; }
+.qs-queue-label { margin-top: 8px; }
+#qs-list { flex: 1; overflow: auto; margin: 0; padding: 0 0 0 4px; font-size: 12px; list-style: none; }
+#qs-list li { padding: 3px 6px; border-radius: 6px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: default; }
+#qs-list li.cur { color: var(--fg); background: var(--row-sel); font-weight: 600; }
+#qs-list li.past { opacity: .55; }
 
 
 /* ---- modal ---- */

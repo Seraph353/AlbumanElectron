@@ -14,14 +14,17 @@ behavioural spec it implements is [BACKEND.md](docs/BACKEND.md).
 
 ## Features
 
-- **Playback (in progress)**: the manager shell has a mini player bar and
-  an album-level **Play Album** button. Audio streams over a
-  `albuman-media://` protocol that re-validates every request in the main
-  process — only files inside the opened library root with a
-  browser-decodable format (FLAC, MP3, M4A/AAC, OGG/Opus, WAV) are
-  playable, and HTTP Range support makes seeking exact. Formats the
-  browser cannot decode (`.ape`, `.tta`, …) are surfaced as not playable
-  rather than silently failing.
+- **Playback (in progress)**: audio streams over an `albuman-media://`
+  protocol that re-validates every request in the main process — only
+  files inside the opened library root with a browser-decodable format
+  (FLAC, MP3, M4A/AAC, OGG/Opus, WAV) are playable, and HTTP Range support
+  makes seeking exact. Formats the browser cannot decode (`.ape`, `.tta`,
+  …) are surfaced as not playable rather than silently failing. A play
+  queue (shuffle, repeat, play-next/add-to-queue) persists between
+  launches per library root. **Mode separation**: the manager shell only
+  shows a read-only "Now playing" sidebar while a queue runs — queueing
+  and playback control live in the player mode, tag editing in the
+  manager mode.
 - **Library health issues**: a persistent per-root list of everything
   needing attention — missing or unsynced `.lrc` sidecars, incomplete
   tags, untaggable files, missing embedded/album/artist art — shown on
@@ -211,6 +214,7 @@ stream-copies (never re-encodes) and verifies the result before publishing.
 | `mb_mappings.json` | remembered MusicBrainz release choices per artist/album |
 | `training-manifest.json` | generated self-calibration material truth (per generated folder: `[good]`/`[fake]`/`[fake src]`) |
 | `issues-<hash>.json` | persistent per-root library issue lists (Home tab) |
+| `player_state.json` | persistent playback session (queue + position + shuffle/repeat/volume) — restored paused on the next launch under the same library root |
 | `backups/` | pre-write file-copy backup sessions (5 kept) |
 | `albuman.log` | rotating log (1 MB × 3) |
 

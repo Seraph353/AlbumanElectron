@@ -56,7 +56,6 @@
           <div id="banner-title">No album selected</div>
           <div id="banner-sub" class="muted"></div>
           <div id="banner-chips" class="chips"></div>
-          <div class="toolbar-row"><button id="btn-album-play" class="btn mini primary" title="Play the album from the start">▶ Play Album</button></div>
         </div>
       </div>
       <section id="tab-home" class="tab active">
@@ -191,28 +190,34 @@
     </main>
 
     <footer id="statusbar"><span id="status-text">Ready.</span></footer>
-
-    <!-- mini player bar: hidden until something plays (manager shell) -->
-    <footer id="playerbar" hidden>
-      <button id="pb-prev" class="pb-btn" title="Previous">⏮</button>
-      <button id="pb-play" class="pb-btn" title="Play/Pause">▶</button>
-      <button id="pb-next" class="pb-btn" title="Next">⏭</button>
-      <div class="pb-meta">
-        <div id="pb-title" class="pb-title ellipsis">—</div>
-        <div id="pb-sub" class="pb-sub muted ellipsis"></div>
-      </div>
-      <span id="pb-pos" class="pb-time">0:00</span>
-      <input id="pb-seek" type="range" min="0" max="1000" value="0" aria-label="Seek">
-      <span id="pb-dur" class="pb-time">0:00</span>
-      <button id="pb-mute" class="pb-btn" title="Mute">🔊</button>
-      <input id="pb-vol" type="range" min="0" max="100" value="90" aria-label="Volume">
-    </footer>
   </div>
+
+  <!-- Now playing sidebar (manager mode): view-only readout of a running
+       playback session. All playback control lives in the player mode —
+       the manager shell cannot queue or steer. -->
+  <aside id="queueside" hidden>
+    <div id="qs-collapsed" hidden title="Show now playing">▶</div>
+    <div id="qs-panel">
+      <div class="qs-head">
+        <span class="qs-label">Now playing</span>
+        <button id="qs-hide" class="qs-x" title="Collapse">»</button>
+      </div>
+      <div id="qs-track">
+        <div id="qs-title" class="qs-title">—</div>
+        <div id="qs-sub" class="muted"></div>
+        <div id="qs-state" class="muted">paused</div>
+        <div id="qs-time" class="muted">0:00 / 0:00</div>
+      </div>
+      <div class="qs-label qs-queue-label">Queue</div>
+      <ol id="qs-list"></ol>
+    </div>
+  </aside>
 </div>
 
 <!-- modal root -->
 <div id="modal-root"></div>
 
+<script src="../src/player/queue-model.js"></script>
 <script src="player-engine.js"></script>
 <script src="renderer.js"></script>
 </body>

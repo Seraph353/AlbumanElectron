@@ -15,6 +15,7 @@ const channels = [
   'sources:ids', 'sources:resolve', 'sources:label', 'sources:catalog',
   'mb:albumMeta', 'mb:search', 'mb:release', 'mb:remember',
   'settings:get', 'settings:merge',
+  'player:saveState', 'player:loadState',
   'repair:scanFile', 'repair:repairFile', 'repair:scanPaths', 'repair:repairPaths',
   'flaccheck:probe', 'flaccheck:checkPaths', 'flaccheck:spectrogram', 'flaccheck:resetCache',
   'http:resetCache',

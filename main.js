@@ -362,6 +362,16 @@ handle('settings:get', () => util.loadSettings());
 // other's update (B11).
 handle('settings:merge', (obj) => util.mergeSettings(obj));
 
+// Persistent playback session (queue between launches): the renderer
+// sends the whole session snapshot and main validates + atomically writes
+// it to the fixed player_state.json. No renderer-chosen paths (the file
+// location is fixed here) — content is shape-validated in
+// src/player-state.js; track paths still re-validate at play time via the
+// media protocol, so a stale queue pointing outside the root simply 403s.
+const playerState = require('./src/player-state');
+handle('player:saveState', (state) => playerState.saveState(state));
+handle('player:loadState', () => playerState.loadState());
+
 handleWorker('repair:scanFile');
 handleWorker('repair:scanPaths');
 handleWorker('repair:repairFile');

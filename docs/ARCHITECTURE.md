@@ -113,6 +113,8 @@ All channels return the same envelope: `{ok: true, result}` or
 | `src/backend/mm.js` | 19 | Lazy ESM loader for music-metadata |
 | `src/updates.js` | 63 | Auto-updater helpers: release-tag normalization, GitHub compare fetch/parse for the update window's commit list (no Electron imports — unit-tested) |
 | `src/media-protocol.js` | ~105 | `albuman-media://` playback protocol logic: URL build/parse (fully percent-encoded paths), trust + playable-extension validation, HTTP Range parsing (→ 206/416), content types — no Electron imports, unit-tested; `protocol.handle()` wiring lives in `main.js` |
+| `src/player/queue-model.js` | ~230 | Pure play-queue model (no Electron, no DOM): seeded deterministic shuffle, repeat off/all/one, insert-next/append/remove/reorder with current-track preservation, snapshot/restore validation; loaded as a classic script by the renderer, required by tests |
+| `src/player-state.js` | ~80 | Persistent playback session (`player_state.json`): shape validation, atomic write, corrupt-file discard; Electron-free, main handles the pathless `player:saveState`/`loadState` channels |
 | `renderer/renderer.js` | 2426 | All UI (tabs, modals, tree, editors, detector training) |
 | `cli/flaccheck.js`, `cli/changes.js` | 126 | Standalone CLI over the same backend |
 
@@ -194,16 +196,23 @@ worth knowing:
 
 ## Key flows
 
-- **Playback (media player, phase 1)**: the renderer builds
+- **Playback (media player, phases 1–2)**: the renderer builds
   `albuman-media://media/<encoded path>` from a scan-model track and feeds
   it to a single `<audio>` element in `renderer/player-engine.js`
   (`crossOrigin='anonymous'` — required so the custom scheme's
   MediaElementSource, and with it the Phase-5 AnalyserNode, receives
   samples instead of silence). Main resolves the URL against the trust
-  boundary and streams with Range support (seek). The manager shell shows
-  a mini player bar (prev/play-pause/next, seek, volume) and an album
-  banner **Play Album** button; end-of-track advances within the played
-  list. No new IPC channels — the protocol *is* the media boundary.
+  boundary and streams with Range support (seek). Play order is owned by
+  the pure queue model (`src/player/queue-model.js`: seeded deterministic
+  shuffle, repeat off/all/one, insert-next/append/remove/reorder,
+  snapshot/restore); the session persists to `player_state.json`
+  (`src/player-state.js`, validated + atomic, via the pathless
+  `player:saveState`/`player:loadState` channels) and is restored —
+  paused — on the next launch under the same library root.
+  **Mode separation (owner rule)**: the manager shell only *observes* a
+  running session via the collapsible view-only Now-playing sidebar; it
+  has no play/queue/transport controls. All playback control lives in the
+  player shell (upcoming phase).
 - **Open library**: `loadRoot` → `library:loadCache` (instant on signature
   match) → miss → `library:scan` (incremental) → `library:saveCache`.
 - **Tag edit**: build changes → `tags:plan` diff → confirm → `tags:backup`
@@ -319,7 +328,7 @@ worth knowing:
 npm test        # node --test test/*.test.js
 ```
 
-206 tests, stdlib `node:test` only. Layout:
+235 tests, stdlib `node:test` only. Layout:
 
 | File | Covers |
 |---|---|
@@ -328,6 +337,8 @@ npm test        # node --test test/*.test.js
 | `test/remediation.test.js` | Non-MP3 write metadata preservation, cache round-trip + rename invalidation, bare-session restore |
 | `test/trust.test.js` | IPC trust boundary: root containment, traversal, dialog paths |
 | `test/media-protocol.test.js` | Playback streaming: URL build/parse, trust + extension validation, Range parsing, content types |
+| `test/queue-model.test.js` | Play queue: order/shuffle determinism, repeat modes, mutations (insert/remove/reorder), snapshot/restore |
+| `test/player-state.test.js` | Player session persistence: round-trip, junk validation, queue cap, corrupt-file discard |
 | `test/backend-worker.test.js` | Worker bridge protocol, error propagation, junk-file scan, concurrency |
 | `test/incremental.test.js` | Single-decode spectrogram, incremental rescan reuse, new-file pickup |
 | `test/flaccheck-spectral.test.js` | Spectral heuristic maths: wall sign, notch gate, window matching, album-context corroboration |
