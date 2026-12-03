@@ -13,7 +13,9 @@ a standalone FLAC audit/remux CLI. Node.js, no web framework, no database.
 `src/backend/tags.js` are the two biggest files.
 
 Dependencies: `music-metadata` (tag reading, ESM, loaded lazily via
-`src/backend/mm.js`), `node-id3` (ID3 fallback writer). External binaries:
+`src/backend/mm.js`), `node-id3` (ID3 fallback writer),
+`@jellybrick/dbus-next` (MPRIS media-key integration; degrades silently
+with no session bus). External binaries:
 `ffmpeg`/`ffprobe` (non-MP3 tag writes, art conversion, remux, spectrograms,
 decode verification), `flac` (optional full verification). Linux; config under
 `$XDG_CONFIG_HOME/albuman`.
@@ -117,6 +119,7 @@ All channels return the same envelope: `{ok: true, result}` or
 | `src/media-protocol.js` | ~105 | `albuman-media://` playback protocol logic: URL build/parse (fully percent-encoded paths), trust + playable-extension validation, HTTP Range parsing (→ 206/416), content types — no Electron imports, unit-tested; `protocol.handle()` wiring lives in `main.js` |
 | `src/player/queue-model.js` | ~230 | Pure play-queue model (no Electron, no DOM): seeded deterministic shuffle, repeat off/all/one, insert-next/append/remove/reorder with current-track preservation, snapshot/restore validation; loaded as a classic script by the renderer, required by tests |
 | `src/player-state.js` | ~80 | Persistent playback session (`player_state.json`): shape validation, atomic write, corrupt-file discard; Electron-free, main handles the pathless `player:saveState`/`loadState` channels |
+| `src/mpris.js` | ~280 | MPRIS2 on the session bus (`@jellybrick/dbus-next`): org.mpris.MediaPlayer2[.Player] for desktop media keys — metadata (xesam + artUrl), interpolating Position, Seeked signal, LoopStatus/Shuffle/Volume read-write; commands map onto the `popout:cmd` relay; pure helpers unit-tested, bus wiring verified by `dev/mpris-spike.js`; degrades silently with no session bus |
 | `renderer/renderer.js` | 2426 | All UI (tabs, modals, tree, editors, detector training) |
 | `renderer/player-engine.js` | ~300 | Playback engine: one `<audio>` (albuman-media://, `crossOrigin='anonymous'`) → `MediaElementSource` → `AnalyserNode` → `GainNode`; drives the queue model; session save/restore, volume/seek/transport API, state subscription |
 | `renderer/player-ui.js` | ~420 | Player shell (mode: player): sidebar nav + browse/search views, album/artist detail, all playback control (transport, queue drawer, expanded now-playing view), queue detach/reattach popout relay (sync publisher + command dispatcher); `setMode()` switches shells and persists `primary_mode` |
@@ -343,7 +346,7 @@ worth knowing:
 npm test        # node --test test/*.test.js
 ```
 
-255 tests, stdlib `node:test` only. Layout:
+260 tests, stdlib `node:test` only. Layout:
 
 | File | Covers |
 |---|---|
@@ -356,6 +359,7 @@ npm test        # node --test test/*.test.js
 | `test/player-state.test.js` | Player session persistence: round-trip, junk validation, queue cap, corrupt-file discard |
 | `test/playlists.test.js` | Per-root playlists: CRUD, name validation, root independence, track-ref validation, M3U text |
 | `test/visualizers.test.js` | Visualizer registry: built-ins, cycle order, junk-def rejection, create fallback |
+| `test/mpris.test.js` | MPRIS pure helpers: metadata mapping, repeat/loop mapping, µs conversions, dead-bus error surfacing |
 | `test/backend-worker.test.js` | Worker bridge protocol, error propagation, junk-file scan, concurrency |
 | `test/incremental.test.js` | Single-decode spectrogram, incremental rescan reuse, new-file pickup |
 | `test/flaccheck-spectral.test.js` | Spectral heuristic maths: wall sign, notch gate, window matching, album-context corroboration |

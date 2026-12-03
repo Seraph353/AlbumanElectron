@@ -623,6 +623,36 @@ handle('popout:cmd', (cmd) => {
   return true;
 });
 
+// Persistent player state reports (renderer → main, always — not just
+// when the popout is open): feeds MPRIS and could later feed other
+// surfaces. Content-shape light; paths only used for MPRIS artUrl (the
+// desktop client reads the file itself as the same user).
+let mpris = null;
+handle('player:report', (state) => {
+  if (mpris) mpris.update(state);
+  return true;
+});
+
+// ---- MPRIS2 (media keys / desktop player widget) ----
+// Registered on the session bus; failure (no bus, no name) degrades to
+// null and the app runs exactly as before. Commands map onto the same
+// popout:cmd relay the popout window uses — one engine, one command path.
+const mprisMod = require('./src/mpris');
+try {
+  mpris = mprisMod.createMpris({
+    onCommand: (cmd) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('popout:cmd', cmd);
+      }
+    },
+    onError: (e) => util.log('Albuman.MPRIS', 'warn', `bus error: ${e && e.message}`),
+  });
+  if (mpris) util.log('Albuman.MPRIS', 'info', 'registered on the session bus');
+  else util.log('Albuman.MPRIS', 'warn', 'unavailable (no session bus) — continuing without media keys');
+} catch (e) {
+  util.log('Albuman.MPRIS', 'warn', `init failed: ${e && e.message}`);
+}
+
 // ---- auto-update (electron-updater) ----
 // The app checks GitHub Releases at startup (packaged builds only — the
 // dev tree has no app-update.yml) and downloads in the background, but

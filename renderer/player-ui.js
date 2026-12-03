@@ -526,14 +526,51 @@ function wirePlayerUI() {
       volume: s.volume, muted: s.muted, queue: withArt(s.queue),
     }).catch(() => {});
   }
+  // State reports for main-process consumers (MPRIS). Always published —
+  // not just when the popout is open — with the same throttle.
+  function reportState(s, ev) {
+    const now = Date.now();
+    if (ev === 'time' && now - popoutLastTime < 300) return;
+    const t = s.current;
+    api('player:report', {
+      playing: s.playing, position: s.position, duration: s.duration,
+      volume: s.volume, muted: s.muted,
+      repeat: s.queue.repeat, shuffle: s.queue.shuffle,
+      index: s.queue.pos, current: t ? { title: t.title, artist: t.artist, album: t.album } : null,
+      artFile: t ? trackArtFile(t.path) : null,
+    }).catch(() => {});
+  }
   // Command dispatcher: the popout's transport/queue actions land here
   // (relayed by main) and are executed on the engine.
   window.albuman.on('popout:cmd', (c) => {
     if (!c || typeof c !== 'object') return;
     switch (c.op) {
-      case 'toggle': playerEngine.toggle(); break;
+      case 'toggle': {
+        // MPRIS Play/Pause carry an intent — honour it when meaningful
+        const s = playerEngine.snapshot();
+        if (c.force === 'pause' && !s.playing) break;
+        if (c.force === 'play' && s.playing) break;
+        playerEngine.toggle();
+        break;
+      }
       case 'next': playerEngine.next(); break;
       case 'prev': playerEngine.prev(); break;
+      case 'stop': playerEngine.stop(); break;
+      case 'seekBy': {
+        const s = playerEngine.snapshot();
+        playerEngine.seek(s.position + (Number(c.seconds) || 0));
+        break;
+      }
+      case 'seekAbs': playerEngine.seek(Number(c.seconds) || 0); break;
+      case 'shuffleSet': playerEngine.setShuffle(!!c.value); break;
+      case 'repeatSet': playerEngine.setRepeat(c.value); break;
+      case 'raise': {
+        // MPRIS Raise — bring the app window forward (player shell)
+        setMode('player');
+        window.focus();
+        break;
+      }
+      case 'quit': window.close(); break;
       case 'seekTo': {
         const d = playerEngine.snapshot().duration;
         playerEngine.seek((Number(c.frac) || 0) * (d || 0));
@@ -568,6 +605,7 @@ function wirePlayerUI() {
 
   playerEngine.on((s, ev, detail) => {
     syncPopout(s, ev);
+    reportState(s, ev);
     const t = s.current;
     // bar
     $p('p-np').hidden = !s.hasSession;

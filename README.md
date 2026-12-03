@@ -26,7 +26,10 @@ behavioural spec it implements is [BACKEND.md](docs/BACKEND.md).
   added from a Tags-tab selection), played and queued in the player mode,
   exported as `.m3u`. The queue can pop out into its own always-available
   window (media-player-style) that keeps working when you switch to the
-  manager mode. The manager shell shows the running queue in a read-only
+  manager mode. On Linux, playback is exposed over **MPRIS2** — desktop
+  media keys, shell player widgets and `playerctl` can control it (no
+  session bus just means no media keys, everything else is unaffected).
+  The manager shell shows the running queue in a read-only
   sidebar with a single play/pause button. Audio streams over an
   `albuman-media://` protocol
   that re-validates every request in the main process — only files inside
