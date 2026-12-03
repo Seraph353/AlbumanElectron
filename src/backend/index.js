@@ -1,6 +1,7 @@
 'use strict';
 module.exports = {
   util: require('./util'),
+  paths: require('./paths'),
   sources: require('./sources'),
   tags: require('./tags'),
   lyrics: require('./lyrics'),
