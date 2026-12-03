@@ -4,16 +4,26 @@
    tracks, steer playback. No tag/art/lyrics editing exists here — that
    lives in the manager shell only. Shares renderer.js's globals (state,
    api, esc, loadRoot, …); loaded after renderer.js, wired from init().
-   The queue panel's up/down buttons swap adjacent displayed rows via the
-   queue model's swap(); click a row to jump, ✕ to remove. */
+   The queue drawer renders via AlbumanQueueView (queue-view.js): click a
+   row to jump, ✕ to remove, drag to reorder, thumbnails from album art.
+   The drawer can also detach into a popout window (popout:*) that keeps
+   working after switching to the manager mode. */
 
 let pView = 'home';
 let pCurArtist = null;   // artist model object
 let pCurAlbum = null;    // { artist, album } entry from allAlbums()
 let pQueueOpen = false;
 let pQueueStamp = '';
+let pPoppedOut = false; // the queue drawer is detached into the popout window
 
 const $p = (id) => document.getElementById(id);
+
+// Art caches shared by the player surfaces: card art (art_file → data
+// URL) and track → album art_file mapping. Both cleared on every library
+// reload so manager-side art edits are picked up.
+const artCache = new Map();
+const artFileCache = new Map();
+function clearUiArtCaches() { artCache.clear(); artFileCache.clear(); }
 
 // Mode switching (owner's separation rule). The setting `primary_mode`
 // decides which shell loads at startup; the toggle buttons switch without
@@ -36,16 +46,33 @@ function trackRef(t, artistName, albumName) {
 const albumTracks = (entry) => (entry.album.tracks || []).map(t => trackRef(t, entry.artist.name, entry.album.name));
 
 // ---- cards ----
+async function cardArt(imgEl, artFile) {
+  if (!artFile) return;
+  let url = artCache.get(artFile);
+  if (!url) {
+    try {
+      const data = await api('fs:readImageB64', artFile);
+      url = imgUrl(data);
+      if (url) artCache.set(artFile, url);
+      else return;
+    } catch { return; }
+  }
+  imgEl.src = url;
+  imgEl.hidden = false;
+}
+
 function tileArt(entry, kind) {
   const el = document.createElement('div');
   el.className = 'p-tile';
   const letter = (kind === 'artist' ? entry.name : entry.album.name || '?').trim()[0] || '?';
-  el.innerHTML = `<div class="p-tile-art">${esc(letter)}</div><div class="p-tile-meta"><div class="p-tile-title">${esc(kind === 'artist' ? entry.name : entry.album.name)}</div><div class="muted">${esc(kind === 'artist' ? `${(entry.albums || []).length} album(s)` : entry.name)}</div></div>`;
+  el.innerHTML = `<div class="p-tile-art">${esc(letter)}<img class="p-tile-img" alt="" hidden></div><div class="p-tile-meta"><div class="p-tile-title">${esc(kind === 'artist' ? entry.name : entry.album.name)}</div><div class="muted">${esc(kind === 'artist' ? `${(entry.albums || []).length} album(s)` : entry.name)}</div></div>`;
+  const img = el.querySelector('.p-tile-img');
+  cardArt(img, kind === 'artist' ? entry.art_file : entry.album.art_file);
   return el;
 }
 
 function pCard(entry, kind) {
-  const card = kind === 'artist' ? tileArt(entry, 'artist') : tileArt(entry, 'album');
+  const card = tileArt(entry, kind);
   card.classList.add('p-card');
   const play = document.createElement('button');
   play.className = 'p-card-play';
@@ -131,6 +158,18 @@ function pRefreshView(view) {
   }
 }
 function pRefresh() { pRefreshView(pView); updatePBarStatic(); }
+
+// View switch: the nav buttons and the browse cards all funnel here.
+// Drill-in views (artist/album) have no nav button — no .pnav stays
+// highlighted while one of them is open.
+function pshow(view) {
+  pView = view;
+  document.querySelectorAll('.pview').forEach(s => s.classList.remove('active'));
+  const pane = $p('pview-' + view);
+  if (pane) pane.classList.add('active');
+  document.querySelectorAll('.pnav').forEach(b => b.classList.toggle('active', b.dataset.pview === view));
+  pRefreshView(view);
+}
 
 async function loadHeroArt(img, artFile) {
   img.removeAttribute('src');
@@ -230,35 +269,16 @@ function pRunSearch() {
   }
 }
 
-// ---- queue panel ----
+// ---- queue drawer (YTM-style: thumbnails, drag to reorder) ----
+const queueAlbumLookup = (t) => {
+  const hit = findTrackByPath(t.path);
+  return hit ? hit.album.art_file : null;
+};
 function renderQueuePanel(queue) {
-  const ol = $p('p-queue-list');
-  ol.innerHTML = '';
-  const curItem = queue.pos >= 0 ? queue.order[queue.pos] : -1;
-  queue.order.forEach((itemIdx, orderPos) => {
-    const t = queue.items[itemIdx];
-    if (!t) return;
-    const li = document.createElement('li');
-    if (itemIdx === curItem) li.className = 'cur';
-    else if (queue.pos >= 0 && orderPos < queue.pos) li.className = 'past';
-    const num = document.createElement('span');
-    num.className = 'muted p-qnum';
-    num.textContent = String(orderPos + 1);
-    const title = document.createElement('span');
-    title.className = 'p-qtitle ellipsis';
-    title.textContent = t.title || t.path.split('/').pop();
-    const up = document.createElement('button');
-    up.className = 'p-mini'; up.title = 'Move up'; up.textContent = '↑';
-    up.onclick = (e) => { e.stopPropagation(); if (orderPos > 0) playerEngine.moveQueueRow(orderPos, orderPos - 1); };
-    const down = document.createElement('button');
-    down.className = 'p-mini'; down.title = 'Move down'; down.textContent = '↓';
-    down.onclick = (e) => { e.stopPropagation(); if (orderPos + 1 < queue.order.length) playerEngine.moveQueueRow(orderPos, orderPos + 1); };
-    const del = document.createElement('button');
-    del.className = 'p-mini'; del.title = 'Remove from queue'; del.textContent = '✕';
-    del.onclick = (e) => { e.stopPropagation(); playerEngine.removeQueueItem(itemIdx); };
-    li.append(num, title, up, down, del);
-    li.onclick = () => playerEngine.jumpToItem(itemIdx);
-    ol.appendChild(li);
+  AlbumanQueueView.renderList($p('p-queue-list'), queue, queueAlbumLookup, {
+    onJump: (itemIdx) => playerEngine.jumpToItem(itemIdx),
+    onRemove: (itemIdx) => playerEngine.removeQueueItem(itemIdx),
+    onMove: (from, to) => playerEngine.moveQueueRow(from, to),
   });
   const badge = $p('p-queuecount');
   badge.hidden = !queue.items.length;
@@ -338,13 +358,100 @@ function wirePlayerUI() {
   $p('p-queuebtn').onclick = () => {
     pQueueOpen = !pQueueOpen;
     $p('p-queue').hidden = !pQueueOpen;
+    // opening the drawer must paint the current queue even if no engine
+    // event fired since the last change (play() emits 'track', not 'queue')
+    if (pQueueOpen) {
+      const s = playerEngine.snapshot();
+      const stamp = `${s.queue.items.length}:${s.queue.pos}:${s.queue.shuffle}:${s.queue.repeat}:${s.queue.seed}`;
+      if (stamp !== pQueueStamp) {
+        pQueueStamp = stamp;
+        renderQueuePanel(s.queue);
+      }
+    }
   };
   $p('p-queue-hide').onclick = () => { pQueueOpen = false; $p('p-queue').hidden = true; };
+  // Detach: hide the drawer and open the popout window. It stays alive
+  // across mode switches (main owns it) and reattaches via popout:closed.
+  $p('p-queue-pop').onclick = () => {
+    pPoppedOut = true;
+    pQueueOpen = false;
+    $p('p-queue').hidden = true;
+    api('popout:open').catch(() => {});
+  };
   $p('p-queue-clear').onclick = () => playerEngine.stop();
   $p('p-np-expand').onclick = () => { $p('p-expanded').hidden = false; };
   $p('p-expand-close').onclick = () => { $p('p-expanded').hidden = true; };
 
+  // ---- popout relay ----
+  // State publisher: the engine subscription forwards snapshots to the
+  // popout window through main. Time events throttle to ~3 Hz; every
+  // other event syncs immediately. Queue items get their resolved album
+  // art paths attached so the popout can load thumbnails itself.
+  const trackArtFile = (path) => {
+    if (!artFileCache.has(path)) {
+      const hit = findTrackByPath(path);
+      artFileCache.set(path, hit ? (hit.album.art_file || null) : null);
+    }
+    return artFileCache.get(path);
+  };
+  let popoutLastTime = 0;
+  // annotate queue items with their resolved album art paths (the popout
+  // has no scan model and reads thumbnails through fs:readImageB64)
+  const withArt = (queue) => (queue.items.length
+    ? { ...queue, items: queue.items.map(t => ({ ...t, art: trackArtFile(t.path) })) }
+    : queue);
+  function syncPopout(s, ev) {
+    if (!pPoppedOut) return;
+    const now = Date.now();
+    if (ev === 'time' && now - popoutLastTime < 300) return;
+    popoutLastTime = now;
+    api('popout:sync', {
+      playing: s.playing, position: s.position, duration: s.duration,
+      volume: s.volume, muted: s.muted, queue: withArt(s.queue),
+    }).catch(() => {});
+  }
+  // Command dispatcher: the popout's transport/queue actions land here
+  // (relayed by main) and are executed on the engine.
+  window.albuman.on('popout:cmd', (c) => {
+    if (!c || typeof c !== 'object') return;
+    switch (c.op) {
+      case 'toggle': playerEngine.toggle(); break;
+      case 'next': playerEngine.next(); break;
+      case 'prev': playerEngine.prev(); break;
+      case 'seekTo': {
+        const d = playerEngine.snapshot().duration;
+        playerEngine.seek((Number(c.frac) || 0) * (d || 0));
+        break;
+      }
+      case 'volume': playerEngine.setVolume(c.value); break;
+      case 'muteToggle': playerEngine.toggleMute(); break;
+      case 'shuffleToggle': playerEngine.setShuffle(!playerEngine.snapshot().queue.shuffle); break;
+      case 'repeatCycle': {
+        const order = ['off', 'all', 'one'];
+        const cur = playerEngine.snapshot().queue.repeat;
+        playerEngine.setRepeat(order[(order.indexOf(cur) + 1) % order.length]);
+        break;
+      }
+      case 'jump': playerEngine.jumpToItem(c.item); break;
+      case 'remove': playerEngine.removeQueueItem(c.item); break;
+      case 'move': playerEngine.moveQueueRow(c.from, c.to); break;
+      case 'resync': {
+        // the popout just (re)loaded — publish once, ignoring the throttle
+        if (pPoppedOut) syncPopout(playerEngine.snapshot(), 'resync');
+        break;
+      }
+      default: break;
+    }
+  });
+  // Reattach: the popout window closed (either button) — bring the drawer
+  // back if it was open before the detach.
+  window.albuman.on('popout:closed', () => {
+    pPoppedOut = false;
+    if (pQueueOpen) $p('p-queue').hidden = false;
+  });
+
   playerEngine.on((s, ev, detail) => {
+    syncPopout(s, ev);
     const t = s.current;
     // bar
     $p('p-np').hidden = !s.hasSession;

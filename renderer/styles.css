@@ -834,3 +834,42 @@ body[data-mode="player"] #app { display: none; }
 .p-expand-meta { display: flex; flex-direction: column; align-items: center; gap: 10px; }
 #p-expand-title { font-size: 22px; font-weight: 700; font-family: var(--font-head); }
 #p-viz { width: min(720px, 80vw); height: 120px; display: none; }
+
+/* ---- queue drawer rows (YTM-style: thumbnail, drag, ✕) ---- */
+#p-queue-list { display: flex; flex-direction: column; gap: 2px; }
+.qv-row {
+  display: flex; align-items: center; gap: 8px; padding: 5px 8px;
+  border-radius: 8px; font-size: 12px; color: var(--fg-dim); cursor: pointer;
+  border: 1px solid transparent;
+}
+.qv-row:hover { background: var(--row-hover); }
+.qv-row.cur { color: var(--fg); background: var(--row-sel); font-weight: 600; }
+.qv-row.past { opacity: .5; }
+.qv-row.dragging { opacity: .45; }
+.qv-row.qv-over { border-top: 2px solid var(--accent); }
+.qv-thumb {
+  width: 34px; height: 34px; object-fit: cover; border-radius: 5px;
+  background: var(--cover-grad); flex: 0 0 auto;
+}
+.qv-meta { flex: 1; min-width: 0; }
+.qv-title { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qv-sub { font-size: 10px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qv-x {
+  background: transparent; border: none; color: var(--muted); cursor: pointer;
+  font-size: 11px; padding: 2px 5px; border-radius: 5px; opacity: 0;
+}
+.qv-row:hover .qv-x { opacity: 1; }
+.qv-x:hover { color: var(--danger-text); background: var(--danger-soft); }
+
+/* ---- queue popout window ---- */
+body.popout-body { margin: 0; background: var(--bg-deep); color: var(--fg); font: 13px/1.45 system-ui, sans-serif; }
+#popout { display: flex; flex-direction: column; height: 100vh; padding: 10px 12px; gap: 8px; }
+#qo-head { display: flex; align-items: center; justify-content: space-between; }
+.qo-headbtns { display: flex; gap: 2px; }
+#qo-now { display: flex; gap: 10px; align-items: center; min-width: 0; }
+#qo-art { width: 56px; height: 56px; object-fit: cover; border-radius: 7px; background: var(--cover-grad); flex: 0 0 auto; }
+.qo-nowmeta { min-width: 0; }
+.qo-transport { justify-content: center; }
+.qo-volrow { display: flex; align-items: center; gap: 6px; padding: 0 8px; }
+.qo-volrow input[type="range"] { flex: 1; accent-color: var(--accent); }
+#qo-list { flex: 1; overflow: auto; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--border); }

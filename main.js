@@ -67,7 +67,12 @@ function createWindow() {
   // (dragged links, window.open) is denied outright.
   mainWindow.webContents.on('will-navigate', (e) => e.preventDefault());
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  mainWindow.on('closed', () => { mainWindow = null; });
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+    // the popout is a child of the main window — make sure it dies too
+    if (popoutWindow && !popoutWindow.isDestroyed()) popoutWindow.destroy();
+    popoutWindow = null;
+  });
 }
 
 // ---- albuman-media:// playback streaming ----
@@ -552,6 +557,59 @@ handle('fs:readImageB64', async (p) => {
   const mime = sniffMime(buf);
   if (!mime) throw new Error('not an image');
   return { b64: buf.toString('base64'), mime };
+});
+
+// ---- queue popout window (detachable queue, created in player mode) ----
+// The main window's renderer owns the playback engine; the popout is a
+// remote control surface. main relays: popout:sync (engine state, main
+// window → popout) and popout:cmd (queue/transport commands, popout →
+// main window renderer, which dispatches to the engine). No file paths
+// are decided by the popout: it only ever reads library art paths that
+// arrived inside the synced queue, and fs:readImageB64 re-checks them
+// against the trust boundary like any other renderer call.
+let popoutWindow = null;
+handle('popout:open', () => {
+  if (popoutWindow && !popoutWindow.isDestroyed()) { popoutWindow.focus(); return true; }
+  popoutWindow = new BrowserWindow({
+    width: 360, height: 560, minWidth: 260, minHeight: 320,
+    title: 'Albuman — Queue',
+    parent: mainWindow,
+    show: false,
+    icon: path.join(__dirname, 'build', 'icon.png'),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  popoutWindow.loadFile(path.join(__dirname, 'renderer', 'queue-popout.html'));
+  popoutWindow.once('ready-to-show', () => popoutWindow.show());
+  popoutWindow.on('closed', () => {
+    popoutWindow = null;
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('popout:closed', {});
+    }
+  });
+  popoutWindow.webContents.on('will-navigate', (e) => e.preventDefault());
+  popoutWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  util.log('Albuman.Player', 'info', 'queue popped out');
+  return true;
+});
+handle('popout:close', () => {
+  if (popoutWindow && !popoutWindow.isDestroyed()) popoutWindow.close();
+  return true;
+});
+handle('popout:sync', (state) => {
+  if (popoutWindow && !popoutWindow.isDestroyed()) {
+    popoutWindow.webContents.send('popout:state', state);
+  }
+  return true;
+});
+handle('popout:cmd', (cmd) => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('popout:cmd', cmd);
+  }
+  return true;
 });
 
 // ---- auto-update (electron-updater) ----

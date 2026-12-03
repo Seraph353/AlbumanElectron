@@ -174,6 +174,50 @@ describe('queue mutations', () => {
     assert.deepStrictEqual(q.order, [0, 1, 2, 3]);
     assert.deepStrictEqual(q.next(), T(1));
   });
+
+  it('moveOrder drags a row to a new display position (natural mode)', () => {
+    const q = new QueueModel({ items: [T(1), T(2), T(3)], start: 0 });
+    assert.strictEqual(q.moveOrder(2, 0), true);
+    assert.deepStrictEqual(q.items, [T(3), T(1), T(2)]);
+    assert.deepStrictEqual(q.order, [0, 1, 2]);
+    // current T1 shifted from display row 0 to 1
+    assert.strictEqual(q.pos, 1);
+    assert.deepStrictEqual(q.current(), T(1));
+    assert.strictEqual(q.moveOrder(0, 3), false);
+  });
+
+  it('moveOrder of the playing row repositions playback, not the track', () => {
+    const q = new QueueModel({ items: [T(1), T(2), T(3)], start: 1 });
+    assert.strictEqual(q.moveOrder(1, 2), true);
+    assert.deepStrictEqual(q.current(), T(2));
+    assert.strictEqual(q.pos, 2);
+    assert.deepStrictEqual(q.next(), null); // T3 was before it, played or not?
+    // order now T1, T3, T2 — T3 sits at display row 1 (before current)
+    assert.deepStrictEqual(q.items[1], T(3));
+  });
+
+  it('moveOrder drags rows in shuffle mode via the order permutation', () => {
+    const q = new QueueModel({ items: [T(1), T(2), T(3), T(4)], start: 2 });
+    q.setShuffle(true);
+    const cur = q.current();
+    const curPos = q.pos; // display row 0 (shuffle pins the playing row first)
+    const a = q.items[q.order[1]];
+    // drag display row 1 to the end
+    assert.strictEqual(q.moveOrder(1, 3), true);
+    assert.strictEqual(q.items[q.order[3]], a);
+    assert.deepStrictEqual(q.current(), cur);
+    assert.strictEqual(q.pos, curPos); // rows after the playing row moved
+  });
+
+  it('moveOrder of the playing row in shuffle mode moves playback position', () => {
+    const q = new QueueModel({ items: [T(1), T(2), T(3), T(4)], start: 2 });
+    q.setShuffle(true);
+    const cur = q.current();
+    assert.strictEqual(q.pos, 0);
+    assert.strictEqual(q.moveOrder(0, 3), true);
+    assert.deepStrictEqual(q.current(), cur); // same track, new display slot
+    assert.strictEqual(q.pos, 3);
+  });
 });
 
 describe('queue shuffle', () => {

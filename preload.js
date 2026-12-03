@@ -16,6 +16,7 @@ const channels = [
   'mb:albumMeta', 'mb:search', 'mb:release', 'mb:remember',
   'settings:get', 'settings:merge',
   'player:saveState', 'player:loadState',
+  'popout:open', 'popout:close', 'popout:sync', 'popout:cmd',
   'repair:scanFile', 'repair:repairFile', 'repair:scanPaths', 'repair:repairPaths',
   'flaccheck:probe', 'flaccheck:checkPaths', 'flaccheck:spectrogram', 'flaccheck:resetCache',
   'http:resetCache',
@@ -33,7 +34,7 @@ const channels = [
 ];
 
 // main → renderer event channels (streamed updates, not request/reply)
-const eventChannels = ['flaccheck:progress', 'repair:progress', 'calibrate:progress', 'update:state', 'job:progress'];
+const eventChannels = ['flaccheck:progress', 'repair:progress', 'calibrate:progress', 'update:state', 'job:progress', 'popout:state', 'popout:cmd', 'popout:closed'];
 
 contextBridge.exposeInMainWorld('albuman', {
   invoke: (channel, ...args) => {

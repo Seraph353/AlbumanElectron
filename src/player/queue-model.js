@@ -168,6 +168,31 @@ class QueueModel {
     return true;
   }
 
+  // Move a displayed row (position in the play order) to another display
+  // position — drag & drop and the up/down buttons. In natural mode the
+  // items array is physically rearranged so identity order is preserved;
+  // in shuffle mode the order permutation is spliced. The current row
+  // shifts with the move (dragging the playing row repositions playback).
+  moveOrder(fromPos, toPos) {
+    const f = Math.floor(Number(fromPos)), t = Math.floor(Number(toPos));
+    const n = this.order.length;
+    if (!(f >= 0 && f < n) || !(t >= 0 && t < n) || f === t) return false;
+    if (!this.shuffle) {
+      // natural: display == items order; move the item, keep identity
+      const [it] = this.items.splice(f, 1);
+      this.items.splice(t, 0, it);
+      this.order = this.items.map((_, i) => i);
+    } else {
+      const [entry] = this.order.splice(f, 1);
+      this.order.splice(t, 0, entry);
+    }
+    // the current row tracks the same display row across the move
+    if (this.pos === f) this.pos = t;
+    else if (f < this.pos && t >= this.pos) this.pos -= 1;
+    else if (f > this.pos && t <= this.pos) this.pos += 1;
+    return true;
+  }
+
   // Swap two displayed rows (positions in the play order) — the queue
   // panel's up/down buttons. In shuffle mode the order permutation itself
   // swaps; in natural mode display == items order, so the items trade

@@ -74,6 +74,7 @@ handed out via native dialogs. Main enforces, *before* forwarding:
 | `issues:compute`/`get`, `export:issues`/`tracklist` | root must equal the currently opened library; `export:tracklist` takes the model, no paths |
 | `export:write` | only paths handed out by the `dialog:saveFile` native dialog; content must be a string |
 | `albuman-media://` (playback streaming — not an IPC channel) | every request re-validated in main: path must sit inside the opened library root and have a Chromium-decodable audio extension (flac/mp3/m4a/mp4/aac/ogg/opus/wav); anything else answers 403. Pure logic in `src/media-protocol.js` (unit-tested); wired via `protocol.handle()` in main.js |
+| `popout:open`/`close`/`sync`/`cmd` (queue popout relay) | no trust rule: none decides a file path. `popout:sync` relays engine state (including queue items with their resolved album art paths) from the main window renderer to the popout window; `popout:cmd` relays transport/queue commands back. The popout's own `fs:readImageB64` calls are trust-checked like any renderer's |
 
 All channels return the same envelope: `{ok: true, result}` or
 `{ok: false, error}`; the renderer's `api()` helper unwraps it.
@@ -117,7 +118,9 @@ All channels return the same envelope: `{ok: true, result}` or
 | `src/player-state.js` | ~80 | Persistent playback session (`player_state.json`): shape validation, atomic write, corrupt-file discard; Electron-free, main handles the pathless `player:saveState`/`loadState` channels |
 | `renderer/renderer.js` | 2426 | All UI (tabs, modals, tree, editors, detector training) |
 | `renderer/player-engine.js` | ~300 | Playback engine: one `<audio>` (albuman-media://, `crossOrigin='anonymous'`) → `MediaElementSource` → `AnalyserNode` → `GainNode`; drives the queue model; session save/restore, volume/seek/transport API, state subscription |
-| `renderer/player-ui.js` | ~330 | Player shell (mode: player): sidebar nav + browse/search views, album/artist detail, all playback control (transport, queue panel with jump/remove/swap), expanded now-playing view; `setMode()` switches shells and persists `primary_mode` |
+| `renderer/player-ui.js` | ~420 | Player shell (mode: player): sidebar nav + browse/search views, album/artist detail, all playback control (transport, queue drawer, expanded now-playing view), queue detach/reattach popout relay (sync publisher + command dispatcher); `setMode()` switches shells and persists `primary_mode` |
+| `renderer/queue-view.js` | ~120 | Shared YTM-style queue list renderer (thumbnail per item with cached art, title/artist, click to jump, ✕ remove, drag & drop reorder via display positions) — used by both the drawer and the popout window |
+| `renderer/queue-popout.html` + `.js` | ~120 | Detachable queue popout window (WMP-style): a remote control over the engine in the main window; receives `popout:state` snapshots, sends `popout:cmd` commands; created in player mode, survives manager-mode switches, closed with the main window |
 | `cli/flaccheck.js`, `cli/changes.js` | 126 | Standalone CLI over the same backend |
 
 ## Data model
@@ -213,12 +216,16 @@ worth knowing:
   paused — on the next launch under the same library root.
   **Mode separation (owner rule)**: media management and playback control
   are separate shells in one window. The manager shell only *observes* a
-  running session via the collapsible view-only Now-playing sidebar; it
-  has no play/queue/transport controls. All playback control (browse,
+  running session via the collapsible Now-playing sidebar — view-only
+  except for a single play/pause button (the owner's one allowed
+  control); it cannot queue or steer. All playback control (browse,
   enqueue, transport, queue reorder) lives in the player shell
   (`renderer/player-ui.js`), which has no editing UI. `primary_mode`
   (settings key, default `manager`) decides which shell loads; both
-  switch live via `setMode()` — `body[data-mode]` shows exactly one.
+  switch live via `setMode()` — `body[data-mode]` shows exactly one. The
+  player shell's queue drawer can detach into a popout window that keeps
+  working after switching to the manager mode (the popout is a remote
+  control; the engine never moves).
 - **Open library**: `loadRoot` → `library:loadCache` (instant on signature
   match) → miss → `library:scan` (incremental) → `library:saveCache`.
 - **Tag edit**: build changes → `tags:plan` diff → confirm → `tags:backup`
@@ -334,7 +341,7 @@ worth knowing:
 npm test        # node --test test/*.test.js
 ```
 
-238 tests, stdlib `node:test` only. Layout:
+242 tests, stdlib `node:test` only. Layout:
 
 | File | Covers |
 |---|---|

@@ -80,6 +80,9 @@ function wireQueueSide() {
     $('qs-collapsed').hidden = true;
     $('qs-panel').hidden = false;
   };
+  // The single playback control allowed in manager mode (owner request):
+  // play/pause the running queue. Everything else stays view-only.
+  $('qs-playpause').onclick = () => playerEngine.toggle();
   playerEngine.on((s, ev, detail) => {
     if (!s.hasSession) { side.hidden = true; return; }
     side.hidden = false;
@@ -87,6 +90,7 @@ function wireQueueSide() {
     $('qs-title').textContent = t ? (t.title || t.path.split('/').pop()) : '—';
     $('qs-sub').textContent = t ? [t.artist, t.album].filter(Boolean).join(' · ') : '';
     $('qs-state').textContent = s.playing ? 'playing' : 'paused';
+    $('qs-playpause').textContent = s.playing ? '⏸' : '▶';
     $('qs-time').textContent = `${pbFmt(s.position)} / ${pbFmt(s.duration)}`;
     const stamp = `${s.queue.items.length}:${s.queue.pos}:${s.queue.shuffle}:${s.queue.repeat}:${s.queue.seed}`;
     if (stamp !== qsQueueStamp) {
@@ -143,6 +147,7 @@ async function loadRoot(root, useCache = true) {
   }
   state.artists = artists || [];
   state.curArtist = null; state.curAlbum = null;
+  clearUiArtCaches(); // player-side card art may be stale after a rescan
   $('root-label').textContent = root;
   try { state.settings = await api('settings:merge', { last_root: root }); } catch {}
   playerEngine.setRoot(root);

@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: file:; script-src 'self'">
+<title>Albuman — Queue</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body class="popout-body">
+<div id="popout">
+  <header id="qo-head">
+    <span class="qs-label">Queue</span>
+    <div class="qo-headbtns">
+      <button id="qo-reattach" class="qs-x" title="Reattach to the player (this window closes, the queue drawer reopens)">⇲</button>
+      <button id="qo-close" class="qs-x" title="Close popout (playback continues)">✕</button>
+    </div>
+  </header>
+  <div id="qo-now">
+    <img id="qo-art" alt="" hidden>
+    <div class="qo-nowmeta">
+      <div id="qo-title" class="qv-title">—</div>
+      <div id="qo-sub" class="qv-sub"></div>
+    </div>
+  </div>
+  <div class="p-np-transport qo-transport">
+    <button id="qo-shuffle" class="p-tbtn" title="Shuffle">⤨</button>
+    <button id="qo-prev" class="p-tbtn" title="Previous">⏮</button>
+    <button id="qo-play" class="p-tbtn p-play" title="Play/Pause">▶</button>
+    <button id="qo-next" class="p-tbtn" title="Next">⏭</button>
+    <button id="qo-repeat" class="p-tbtn" title="Repeat: off">↻</button>
+  </div>
+  <div class="p-np-seekrow">
+    <span id="qo-pos" class="p-time">0:00</span>
+    <input id="qo-seek" type="range" min="0" max="1000" value="0" aria-label="Seek">
+    <span id="qo-dur" class="p-time">0:00</span>
+  </div>
+  <div class="qo-volrow">
+    <button id="qo-mute" class="p-tbtn" title="Mute">🔊</button>
+    <input id="qo-vol" type="range" min="0" max="100" value="90" aria-label="Volume">
+  </div>
+  <ol id="qo-list"></ol>
+</div>
+<script src="queue-view.js"></script>
+<script src="queue-popout.js"></script>
+</body>
+</html>

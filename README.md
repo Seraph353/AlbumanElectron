@@ -15,10 +15,15 @@ behavioural spec it implements is [BACKEND.md](docs/BACKEND.md).
 ## Features
 
 - **Playback (in progress)**: a full player mode alongside the manager —
-  Spotify-style library browsing (artists, albums, search), per-album and
-  per-track play actions, a now-playing bar with transport/seek/volume, a
-  queue panel (jump, remove, reorder, shuffle, repeat) and an expanded
-  now-playing view. Audio streams over an `albuman-media://` protocol
+  Spotify-style library browsing (artists, albums, search with cover
+  tiles), per-album and per-track play actions, a now-playing bar with
+  transport/seek/volume, a YouTube-Music-style queue (per-item album-art
+  thumbnails, drag to reorder, click to jump, remove), and an expanded
+  now-playing view. The queue can pop out into its own always-available
+  window (media-player-style) that keeps working when you switch to the
+  manager mode. The manager shell shows the running queue in a read-only
+  sidebar with a single play/pause button. Audio streams over an
+  `albuman-media://` protocol
   that re-validates every request in the main process — only files inside
   the opened library root with a browser-decodable format (FLAC, MP3,
   M4A/AAC, OGG/Opus, WAV) are playable, and HTTP Range support makes

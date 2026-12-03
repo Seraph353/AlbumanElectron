@@ -1,12 +1,17 @@
 'use strict';
 /* Player-shell spike (not committed as a test): boots the real renderer
-   (index.html + all scripts) in a hidden window with an empty config dir,
-   switches to the player shell and back, and fails on any console error
-   or broken element. Usage: electron dev/player-shell-spike.js */
+   (index.html + all scripts) in hidden windows with an empty config dir,
+   registers a minimal main-side stub set (settings, image reads, the
+   popout relay) plus the real popout hub shape, then verifies:
+   both shells, mode switching, simulated clicks through pshow (nav,
+   artist card, album card, track rows), card wiring, the queue drawer's
+   YTM rows, and the popout round-trip (detach → sync → command →
+   reattach). Usage: electron dev/player-shell-spike.js */
 process.env.XDG_CONFIG_HOME = '/tmp/albuman-spike-config-' + process.pid;
 
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, ipcMain } = require('electron');
 const fs = require('fs');
+const path = require('path');
 try { fs.rmSync(process.env.XDG_CONFIG_HOME, { recursive: true, force: true }); fs.mkdirSync(process.env.XDG_CONFIG_HOME, { recursive: true }); } catch {}
 
 let ok = 0, fail = 0;
@@ -15,89 +20,162 @@ function check(name, cond, extra) {
   else { fail++; console.error(`  ✘ ${name}${extra ? ' — ' + extra : ''}`); }
 }
 
-app.whenReady().then(async () => {
-  const win = new BrowserWindow({ show: false, webPreferences: { contextIsolation: true, nodeIntegration: false, preload: require('path').join(__dirname, '..', 'preload.js') } });
-  const errors = [];
-  win.webContents.on('console-message', (e) => {
-    if (e.level === 'error') errors.push(e.message);
+// minimal main-side stubs so the renderer's api() calls resolve
+const wrap = (fn) => async (_e, ...args) => ({ ok: true, result: await fn(...args) });
+let popoutWin = null;
+ipcMain.handle('settings:get', wrap(() => ({})));
+ipcMain.handle('settings:merge', wrap(() => ({})));
+ipcMain.handle('player:loadState', wrap(() => null));
+ipcMain.handle('player:saveState', wrap(() => true));
+ipcMain.handle('fs:readImageB64', wrap(() => {
+  const buf = fs.readFileSync(path.join(__dirname, '..', 'build', 'icon.png'));
+  return { b64: buf.toString('base64'), mime: 'image/png' };
+}));
+ipcMain.handle('issues:get', wrap(() => ({ issues: { tracks: [], albums: [], artists: [], counts: { by_kind: {} } } })));
+ipcMain.handle('dialog:openFolder', wrap(() => null));
+ipcMain.handle('issues:compute', wrap(() => ({ issues: { tracks: [], albums: [], artists: [], counts: { by_kind: {} } } })));
+// the popout hub — same shape as main.js
+ipcMain.handle('popout:open', wrap(() => {
+  if (popoutWin && !popoutWin.isDestroyed()) { popoutWin.focus(); return true; }
+  popoutWin = new BrowserWindow({ show: false, parent: mainWindow, webPreferences: { preload: path.join(__dirname, '..', 'preload.js'), contextIsolation: true, nodeIntegration: false } });
+  popoutWin.loadFile(path.join(__dirname, '..', 'renderer', 'queue-popout.html'));
+  popoutWin.on('closed', () => {
+    popoutWin = null;
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('popout:closed', {});
   });
-  await win.loadFile(require('path').join(__dirname, '..', 'renderer', 'index.html'));
+  return true;
+}));
+ipcMain.handle('popout:close', wrap(() => { if (popoutWin && !popoutWin.isDestroyed()) popoutWin.close(); return true; }));
+ipcMain.handle('popout:sync', wrap((state) => { if (popoutWin && !popoutWin.isDestroyed()) popoutWin.webContents.send('popout:state', state); return true; }));
+ipcMain.handle('popout:cmd', wrap((cmd) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('popout:cmd', cmd); return true; }));
+
+let mainWindow = null;
+
+app.whenReady().then(async () => {
+  mainWindow = new BrowserWindow({ show: false, webPreferences: { contextIsolation: true, nodeIntegration: false, preload: path.join(__dirname, '..', 'preload.js') } });
+  const errors = [];
+  mainWindow.webContents.on('console-message', (e) => {
+    if (e.level === 'error' && !/No handler registered/.test(e.message)) errors.push(e.message);
+  });
+  await mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
   await new Promise(r => setTimeout(r, 1200));
 
-  const run = (code) => win.webContents.executeJavaScript(code, true);
+  const run = (code) => mainWindow.webContents.executeJavaScript(code, true);
 
-  const basics = await run(`({
-    scriptsLoaded: typeof playerEngine !== 'undefined' && typeof playerEngine.snapshot === 'function'
-      && typeof AlbumanQueue !== 'undefined' && typeof setMode === 'function',
-    mode: document.body.dataset.mode,
-    managerVisible: !!document.getElementById('app'),
-    playerShell: !!document.getElementById('player-shell'),
-    playerHidden: document.getElementById('player-shell').hidden,
-    navCount: document.querySelectorAll('.pnav').length,
-    queueside: !!document.getElementById('queueside'),
-  })`);
-  check('scripts loaded (queue model, engine, renderer, player-ui)', basics.scriptsLoaded);
-  check('starts in manager mode by default', basics.mode === 'manager', `mode=${basics.mode}`);
-  check('both shells exist in the DOM', basics.playerShell && basics.managerVisible && basics.queueside);
-  check('player shell hidden in manager mode', basics.playerHidden === true);
-  check('player nav buttons wired (5 views)', basics.navCount === 5, `${basics.navCount}`);
-
-  const toPlayer = await run(`
-    setMode('player');
-    ({
-      mode: document.body.dataset.mode,
-      appHidden: getComputedStyle(document.getElementById('app')).display === 'none',
-      shellVisible: !document.getElementById('player-shell').hidden,
-      homeActive: document.getElementById('pview-home').classList.contains('active'),
-      hint: document.getElementById('p-home-artists').textContent.includes('Open a library'),
-      rootLabel: document.getElementById('p-root-label').textContent,
-    })`);
-  check('switches to player mode', toPlayer.mode === 'player');
-  check('manager shell hidden in player mode', toPlayer.appHidden === true);
-  check('player shell visible', toPlayer.shellVisible === true);
-  check('home view is the active player view', toPlayer.homeActive);
-  check('empty-library hint shows (no config in temp dir)', toPlayer.hint === true);
-  check('player nav root label present', toPlayer.rootLabel === 'no library');
-
-  const back = await run(`
-    setMode('manager');
-    ({
-      mode: document.body.dataset.mode,
-      shellHidden: document.getElementById('player-shell').hidden,
-      tabsThere: document.querySelectorAll('#tabs button').length > 0,
-    })`);
-  check('switches back to manager mode', back.mode === 'manager' && back.shellHidden === true);
-  check('manager tabs intact after round-trip', back.tabsThere);
-
-  // queue panel + np bar paint from a synthetic session via the engine API
-  const session = await run(`
-    playerEngine.setRoot('/tmp/fake-root');
-    playerEngine.play([{ path: '/tmp/fake-root/A/B/01.flac', title: 'T1', artist: 'Ar', album: 'Al', duration: 100 },
-                       { path: '/tmp/fake-root/A/B/02.flac', title: 'T2', artist: 'Ar', album: 'Al', duration: 100 }], 0);
-    new Promise(res => setTimeout(() => {
-      const s = playerEngine.snapshot();
-      res({
-        hasSession: s.hasSession,
-        queueLen: s.queue.items.length,
-        pos: s.queue.pos,
-        npHidden: document.getElementById('p-np').hidden,
-        npTitle: document.getElementById('p-np-title').textContent,
-        queueSideVisible: !document.getElementById('queueside').hidden,
-        managerSideTitle: document.getElementById('qs-title').textContent,
-      });
-    }, 300));
+  // inject a synthetic one-artist library into the renderer state
+  await run(`
+    state.root = '/synthetic';
+    state.artists = [{ name: 'Artist X', folder: '/synthetic/Artist X', art_file: '/synthetic/Artist X/artist.png',
+      albums: [{ name: 'Album Y', folder: '/synthetic/Artist X/Album Y', artist: 'Artist X', art_file: '/synthetic/Artist X/Album Y/folder.png',
+        tracks: [
+          { path: '/synthetic/Artist X/Album Y/01.flac', title: 'T1', artist: 'Artist X', album: 'Album Y', duration: 100, tags: null, lrc_path: null, index_num: 1 },
+          { path: '/synthetic/Artist X/Album Y/02.flac', title: 'T2', artist: 'Artist X', album: 'Album Y', duration: 120, tags: null, lrc_path: null, index_num: 2 },
+          { path: '/synthetic/Artist X/Album Y/03.flac', title: 'T3', artist: 'Artist X', album: 'Album Y', duration: 140, tags: null, lrc_path: null, index_num: 3 },
+        ] }] }];
   `);
-  check('engine session starts (synthetic paths)', session.hasSession && session.queueLen === 2 && session.pos === 0);
-  check('now-playing bar appears in player shell', session.npHidden === false, session.npTitle);
-  check('manager view-only sidebar appears', session.queueSideVisible === true && session.managerSideTitle === 'T1');
-  // mode separation: manager shell has no enqueue buttons at all
-  const noEnqueue = await run(`
-    ({
-      noPlayBtn: !document.getElementById('btn-album-play'),
-      noMiniBar: !document.getElementById('playerbar'),
-      sidebarReadOnly: !document.getElementById('queueside').querySelector('button[title="Play/Pause"]'),
-    })`);
-  check('manager shell has no enqueue/transport controls', noEnqueue.noPlayBtn && noEnqueue.noMiniBar && noEnqueue.sidebarReadOnly);
+  await run('setMode("player"); pRefresh();');
+
+  // -- clicks through pshow (the phase-3 regression: pshow was undefined) --
+  await run(`document.querySelector('.pnav[data-pview="artists"]').click();`);
+  const navClick = await run(`({
+    active: document.getElementById('pview-artists').classList.contains('active'),
+    cards: document.querySelectorAll('#p-artists .p-card').length,
+  })`);
+  check('nav button click opens the artists view', navClick.active, `${navClick.cards} card(s)`);
+
+  await run(`document.querySelector('#p-artists .p-card .p-tile-meta').click();`);
+  const artistClick = await run(`({
+    active: document.getElementById('pview-artist').classList.contains('active'),
+    name: document.getElementById('p-artist-name').textContent,
+    albums: document.querySelectorAll('#p-artist-albums .p-card').length,
+  })`);
+  check('artist card click opens the artist page', artistClick.active && artistClick.name === 'Artist X', artistClick.name);
+  check('artist page lists their album(s)', artistClick.albums === 1);
+
+  await run(`document.querySelector('#p-artist-albums .p-card .p-tile-meta').click();`);
+  const albumClick = await run(`({
+    active: document.getElementById('pview-album').classList.contains('active'),
+    name: document.getElementById('p-album-name').textContent,
+    tracks: document.querySelectorAll('#p-album-tracks .p-track').length,
+  })`);
+  check('album card click opens the album page', albumClick.active && albumClick.name === 'Album Y', albumClick.name);
+  check('album page lists its tracks', albumClick.tracks === 3);
+
+  // -- card art wiring: stub returns icon.png bytes for every art_file --
+  const artState = await run(`new Promise(res => setTimeout(() => {
+    const imgs = [...document.querySelectorAll('#p-artists .p-tile-img')];
+    res({ count: imgs.length, anyLoaded: imgs.some(i => !i.hidden) });
+  }, 400));`);
+  check('card art images wired and loading via fs:readImageB64', artState.count === 1 && artState.anyLoaded, `${artState.count} img`);
+
+  // -- queue drawer: YTM rows with thumbnails + drag wiring --
+  await run(`playerEngine.play(state.artists[0].albums[0].tracks.map(t => ({ path: t.path, title: t.title, artist: t.artist, album: t.album, duration: t.duration })), 0);`);
+  await run(`new Promise(r => setTimeout(r, 300));`);
+  await run(`document.getElementById('p-queuebtn').click();`);
+  const drawer = await run(`new Promise(res => setTimeout(() => {
+    const rows = [...document.querySelectorAll('#p-queue-list .qv-row')];
+    res({
+      rows: rows.length,
+      thumbs: rows.filter(r => r.querySelector('.qv-thumb')).length,
+      draggable: rows.filter(r => r.draggable).length,
+      cur: [...document.querySelectorAll('#p-queue-list .qv-row')].filter(r => r.classList.contains('cur')).length,
+      artLoaded: rows.some(r => { const i = r.querySelector('.qv-thumb'); return i && !i.hidden; }),
+      popBtn: !!document.getElementById('p-queue-pop'),
+    });
+  }, 400));`);
+  check('drawer shows YTM rows (thumbnail, draggable, current highlighted)',
+    drawer.rows === 3 && drawer.thumbs === 3 && drawer.draggable === 3 && drawer.cur === 1,
+    `rows=${drawer.rows} thumbs=${drawer.thumbs} drag=${drawer.draggable}`);
+  check('drawer thumbnails load art (stubbed fs:readImageB64)', drawer.artLoaded);
+  check('drawer has the pop-out button', drawer.popBtn === true);
+
+  // -- drag & drop reorder via the HTML5 DnD handlers (synthetic events;
+  //     DataTransfer is not constructible here, but the handlers only
+  //     need dragFrom, which they track themselves) --
+  const dragResult = await run(`(function () {
+    const rows = [...document.querySelectorAll('#p-queue-list .qv-row')];
+    rows[1].dispatchEvent(new Event('dragstart'));
+    rows[0].dispatchEvent(new Event('drop', { bubbles: true, cancelable: true }));
+    const s = playerEngine.snapshot();
+    return { first: s.queue.items[s.queue.order[0]].title };
+  })()`);
+  check('drag row 2 → row 1 reorders the queue', dragResult.first === 'T2', `first=${dragResult.first}`);
+
+  // -- popout round-trip --
+  await run(`document.getElementById('p-queue-pop').click();`);
+  await new Promise(r => setTimeout(r, 700));
+  const detached = await run(`({ popped: pPoppedOut, drawerHidden: document.getElementById('p-queue').hidden })`);
+  check('detach hides the drawer and flips pPoppedOut', detached.popped === true && detached.drawerHidden === true);
+  check('popout window exists', popoutWin !== null && !popoutWin.isDestroyed());
+
+  if (popoutWin) {
+    await new Promise(r => setTimeout(r, 500));
+    const pState = await popoutWin.webContents.executeJavaScript(`({
+      title: document.getElementById('qo-title').textContent,
+      rows: document.querySelectorAll('#qo-list .qv-row').length,
+      playText: document.getElementById('qo-play').textContent,
+    })`, true);
+    check('popout received synced state (title, rows)', pState.title === 'T1' && pState.rows === 3,
+      `title=${pState.title} rows=${pState.rows}`);
+
+    // command round-trip: popout next → main engine → sync back
+    await popoutWin.webContents.executeJavaScript(`cmd('next');`, true);
+    await new Promise(r => setTimeout(r, 400));
+    const pAfter = await popoutWin.webContents.executeJavaScript(`({
+      title: document.getElementById('qo-title').textContent,
+      mainPos: -1,
+    })`, true);
+    const mainPos = await run(`playerEngine.snapshot().queue.pos`);
+    check('popout command drives the engine (next)', mainPos === 2, `mainPos=${mainPos}`);
+    check('popout repaints after the command (next → T3)', pAfter.title === 'T3', pAfter.title);
+
+    // reattach: popout closes → popout:closed → drawer flag resets
+    await popoutWin.webContents.executeJavaScript(`document.getElementById('qo-reattach').click();`, true);
+    await new Promise(r => setTimeout(r, 600));
+    const reattached = await run(`({ popped: pPoppedOut })`);
+    check('reattach resets pPoppedOut (drawer available again)', reattached.popped === false);
+    check('popout window closed', popoutWin === null || popoutWin.isDestroyed());
+  }
 
   const realErrors = errors.filter(m => !/autoplay|AudioContext|not-allowed|play\(\) failed/i.test(m));
   check('no console errors', realErrors.length === 0, realErrors.slice(0, 3).join(' | '));

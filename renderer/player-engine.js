@@ -227,12 +227,12 @@ const playerEngine = (() => {
       if (ok) { emit('queue'); save(true); }
       return ok;
     },
-    // Move a queue row within the displayed (play) order — the panel's
-    // up/down buttons. Positions are display positions; swapping the
-    // current row with another reloads that track as current.
-    moveQueueRow(posA, posB) {
+    // Move a queue row within the displayed (play) order — drag & drop
+    // and the up/down controls. Positions are display positions; moving
+    // the current row repositions playback (the track keeps playing).
+    moveQueueRow(fromPos, toPos) {
       const before = current();
-      const ok = model.swapOrder(posA, posB);
+      const ok = model.moveOrder(fromPos, toPos);
       if (!ok) return false;
       if (before && current() !== before) loadCurrent(!audio.paused);
       emit('queue');

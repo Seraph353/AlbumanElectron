@@ -201,6 +201,7 @@
     <div id="qs-panel">
       <div class="qs-head">
         <span class="qs-label">Now playing</span>
+        <button id="qs-playpause" class="qs-x" title="Play/Pause (the only playback control here)">⏯</button>
         <button id="qs-hide" class="qs-x" title="Collapse">»</button>
       </div>
       <div id="qs-track">
@@ -324,6 +325,7 @@
       <div class="qs-head">
         <span class="qs-label">Queue</span>
         <button id="p-queue-clear" class="qs-x" title="Clear queue">✕</button>
+        <button id="p-queue-pop" class="qs-x" title="Pop out into its own window (keeps working in manager mode)">⧉</button>
         <button id="p-queue-hide" class="qs-x" title="Close">»</button>
       </div>
       <ol id="p-queue-list"></ol>
@@ -359,6 +361,7 @@
 <script src="../src/player/queue-model.js"></script>
 <script src="player-engine.js"></script>
 <script src="renderer.js"></script>
+<script src="queue-view.js"></script>
 <script src="player-ui.js"></script>
 </body>
 </html>
