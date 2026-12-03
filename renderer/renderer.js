@@ -206,11 +206,19 @@ function updateTabVisibility() {
     if (el) el.disabled = !state.root;
   }
   // Topbar context.
+  updateTopbarContext();
+}
+// The topbar reflects what is on screen (the active tab), not just the
+// current selection — going back to Home must not keep the artist name.
+function updateTopbarContext() {
   const title = $('context-title'), sub = $('context-sub');
-  if (state.curAlbum) {
+  if (!title || !sub) return;
+  const active = document.querySelector('#tabs button.active');
+  const tab = active ? active.dataset.tab : 'home';
+  if (tab && tab !== 'home' && state.curAlbum) {
     title.textContent = state.curAlbum.name;
     sub.textContent = `${state.curAlbum.artist} · ${(state.curAlbum.tracks || []).length} tracks`;
-  } else if (state.curArtist) {
+  } else if (tab === 'artistart' && state.curArtist) {
     title.textContent = state.curArtist.name;
     sub.textContent = `${(state.curArtist.albums || []).length} albums`;
   } else if (state.root) {
@@ -229,6 +237,7 @@ function switchTab(id) {
   const pane = $(`tab-${id}`);
   if (pane) pane.classList.add('active');
   updateAlbumBanner();
+  updateTopbarContext();
 }
 // Shared album banner: visible on every album tab (Album Art, Lyrics, Tags),
 // full-size on Album Art, collapsed to a slim strip on the secondary tabs.
