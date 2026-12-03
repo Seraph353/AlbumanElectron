@@ -2600,6 +2600,7 @@ async function openTrainWindow() {
       <button id="t-apply" class="btn primary" disabled>Apply &amp; Save</button>
       <button id="t-reset" class="btn danger-ghost">Reset to defaults</button>
       <button id="t-guess" class="btn ghost">Guess &amp; correct a folder…</button>
+      <button id="t-gen" class="btn ghost">Generate material…</button>
       <button id="t-back" class="btn ghost">Back to FLAC check</button>
     </div>
     <div class="f-progress" hidden>
@@ -2611,6 +2612,7 @@ async function openTrainWindow() {
   trainModal = m;
   m.querySelector('#t-back').onclick = () => { trainModal = null; openFlacWindow(); };
   m.querySelector('#t-guess').onclick = () => { trainModal = null; openLabelWindow(); };
+  m.querySelector('#t-gen').onclick = () => { trainModal = null; openTrainGenerate(); };
   m.querySelector('#t-fakes-choose').onclick = () => pickCorpusDir('fakes');
   m.querySelector('#t-reals-choose').onclick = () => pickCorpusDir('reals');
   m.querySelector('#t-ref-choose').onclick = () => pickCorpusDir('ref');
@@ -2723,6 +2725,120 @@ async function runLearn() {
     trainState.error = `learning failed: ${String((e && e.message) || e)}`;
   }
   renderTrainState();
+}
+// ---------- training-material generator ----------
+// The user's known-good FLACs in, a labeled good/fake mix out: a byte
+// copy of each source ([good]), an MP3 transcode, and a FLAC re-encode
+// of that MP3 ([fake]) — the same recipe as the private corpus. The
+// truth lives in training-manifest.json and the file names. Blind-run
+// & self-correct judges the folder and learns from the manifest truth;
+// the folder then drops into the normal guess & correct window for
+// review or manual fixes.
+const GEN_BITRATES = [
+  ['320k', '320 kbps CBR'],
+  ['256k', '256 kbps CBR'],
+  ['192k', '192 kbps CBR'],
+  ['v0', 'VBR V0 (best VBR)'],
+  ['v2', 'VBR V2'],
+];
+function openTrainGenerate() {
+  const flacs = (state.curAlbum && (state.curAlbum.tracks || []).filter(t => t.path.toLowerCase().endsWith('.flac'))) || [];
+  const m = modal(`<h3>Generate Training Material</h3>
+    <p class="muted">Turns known-good FLACs into a labeled mix: a <code>[good]</code> copy of each file, a lossy MP3 transcode, and a <code>[fake]</code> FLAC re-encode of that MP3 — the detector's blind-run then self-corrects against the recorded truth before learning. Nothing is applied without Apply &amp; Save.</p>
+    <div class="row wrap"><span class="muted">Good FLACs:</span><code id="g-src" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${flacs.length ? `${flacs.length} track(s) from ${esc(state.curAlbum.artist)} — ${esc(state.curAlbum.name)}` : '(select an album, or choose a folder)'}</code>
+      <button id="g-folder" class="btn ghost">Choose folder…</button></div>
+    <div class="row wrap"><span class="muted">Output folder:</span><code id="g-out">(choose a folder)</code><button id="g-out-choose" class="btn ghost">Choose…</button></div>
+    <div class="row wrap">
+      <span class="muted">MP3 quality:</span>
+      <select id="g-bitrate">${GEN_BITRATES.map(([v, l]) => `<option value="${v}"${v === '320k' ? ' selected' : ''}>${l}</option>`).join('')}</select>
+      <label><input type="checkbox" id="g-keepmp3"> Keep the MP3s ([fake src] reference)</label>
+    </div>
+    <div class="row wrap">
+      <button id="g-run" class="btn primary">Generate</button>
+      <button id="g-blind" class="btn primary" disabled>Blind-run &amp; self-correct…</button>
+      <button id="g-manual" class="btn ghost" disabled>Guess &amp; correct manually…</button>
+      <button id="g-cancel" class="btn ghost">Close</button>
+    </div>
+    <div class="f-progress" hidden><div class="f-bar"><div></div></div><span class="muted"></span></div>
+    <pre class="report" id="g-report"></pre>`);
+  const report = (t) => { m.querySelector('#g-report').textContent = t; };
+  const setProgress = (visible, p) => {
+    const prog = m.querySelector('.f-progress');
+    prog.hidden = !visible;
+    if (visible && p) {
+      prog.querySelector('.f-bar > div').style.width = p.total ? `${Math.round(100 * p.done / p.total)}%` : '0%';
+      prog.querySelector('span').textContent = `${p.done} / ${p.total}${p.item ? ` — ${p.item}` : ''}`;
+    }
+  };
+  const g = { folder: null, outDir: null };
+  m.querySelector('#g-cancel').onclick = closeModal;
+  m.querySelector('#g-folder').onclick = async () => {
+    const p = await api('dialog:openFolder').catch(() => null);
+    if (!p) return;
+    g.folder = p;
+    m.querySelector('#g-src').textContent = p;
+  };
+  m.querySelector('#g-out-choose').onclick = async () => {
+    const p = await api('dialog:openFolder').catch(() => null);
+    if (!p) return;
+    g.outDir = p;
+    m.querySelector('#g-out').textContent = p;
+  };
+  m.querySelector('#g-run').onclick = async () => {
+    const sources = g.folder ? [g.folder] : (flacs.length ? flacs.map(t => t.path) : null);
+    if (!sources) { report('select an album in the library or choose a folder of FLACs first'); return; }
+    if (!g.outDir) { report('choose an output folder first'); return; }
+    const br = m.querySelector('#g-bitrate').value;
+    const opts = { keepMp3: m.querySelector('#g-keepmp3').checked };
+    if (br === 'v0') opts.vbr = 0; else if (br === 'v2') opts.vbr = 2; else opts.bitrate = br;
+    m.querySelector('#g-run').disabled = true;
+    const off = window.albuman.on('job:progress', (p) => { if (p.channel === 'trainmat:generate') setProgress(true, p); });
+    try {
+      const r = await api('trainmat:generate', sources, g.outDir, opts);
+      const okN = (r.results || []).filter(x => x.ok).length;
+      const fails = (r.results || []).filter(x => !x.ok).map(x => `${x.source.split('/').pop()}: ${x.reason}`);
+      report(`generated ${okN} source(s) → ${Object.keys(r.manifest.files).length} file(s) in ${r.outDir}${fails.length ? `\nfailures: ${fails.join('; ')}` : ''}`);
+      status('Training material generated.');
+    } catch (e) {
+      report(`generation failed: ${String((e && e.message) || e)}`);
+    } finally { off(); setProgress(false); m.querySelector('#g-run').disabled = false; m.querySelector('#g-blind').disabled = false; m.querySelector('#g-manual').disabled = false; }
+  };
+  m.querySelector('#g-blind').onclick = async () => {
+    if (!g.outDir) return;
+    m.querySelector('#g-blind').disabled = true;
+    const off = window.albuman.on('job:progress', (p) => { if (p.channel === 'trainmat:autoLearn') setProgress(true, p); });
+    let res;
+    try {
+      res = await api('trainmat:autoLearn', g.outDir);
+    } catch (e) {
+      report(`self-correction failed: ${String((e && e.message) || e)}`);
+      m.querySelector('#g-blind').disabled = false;
+      off(); setProgress(false);
+      return;
+    } finally { off(); }
+    setProgress(false);
+    // drop the folder into the existing label window: judged rows visible,
+    // labels prefilled with the manifest truth, learned result attached —
+    // the user reviews, can correct any row, and applies as usual.
+    const truth = await api('trainmat:readManifest', g.outDir).catch(() => null);
+    const labels = {};
+    if (truth && truth.files) {
+      for (const [rel, info] of Object.entries(truth.files)) labels[rel] = info.kind === 'good' ? 'real' : info.kind === 'fake' ? 'fake' : 'skip';
+    }
+    Object.assign(trainState, {
+      judgedDir: res.dir, judged: res.judged, learned: res.learned,
+      labels, applied: false, running: false, phase: '', error: '',
+    });
+    closeModal();
+    openLabelWindow();
+    status(`Self-correction done — the program fixed ${res.selfCorrected} of its own guesses, ${res.accuracy.correct}/${res.accuracy.total} matched the truth before training.`);
+  };
+  m.querySelector('#g-manual').onclick = () => {
+    if (!g.outDir) return;
+    Object.assign(trainState, { judgedDir: g.outDir, judged: null, learned: null, labels: {}, applied: false, error: '' });
+    closeModal();
+    openLabelWindow();
+  };
 }
 async function openLabelWindow() {
   const m = modal(`<h3>Label &amp; Train</h3>

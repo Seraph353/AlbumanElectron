@@ -21,4 +21,5 @@ module.exports = {
   issues: require('./issues'),
   export: require('./export'),
   duplicates: require('./duplicates'),
+  trainmat: require('./trainmat'),
 };

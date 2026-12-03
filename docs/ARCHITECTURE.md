@@ -69,6 +69,7 @@ handed out via native dialogs. Main enforces, *before* forwarding:
 | `shell:openExternal` | `http(s)` URLs only |
 | `tags:*`, `art:extract`/`embed`, `flaccheck:*`, `remux:*` | unrestricted by design — core function channels that only ever receive model paths (exception: `tags:browser` takes no paths at all — read-only over the app's own backup dir) |
 | `calibrate:run`/`judge`/`learn` | corpus folders from the library root or native dialogs only; `calibrate:save`/`reset` take no paths |
+| `trainmat:generate`/`autoLearn`/`readManifest` | source FLACs and the output folder from the library root or native dialogs only |
 | `rename:plan`/`apply`/`undo` | every from/to path inside the library root; undo sessions are re-loaded from the on-disk log (the renderer only names a timestamp) and re-validated |
 | `issues:compute`/`get`, `export:issues`/`tracklist` | root must equal the currently opened library; `export:tracklist` takes the model, no paths |
 | `export:write` | only paths handed out by the `dialog:saveFile` native dialog; content must be a string |
@@ -90,6 +91,7 @@ All channels return the same envelope: `{ok: true, result}` or
 | `src/backend/issues.js` | ~90 | Persistent per-root issue lists (C05): missing/unsynced `.lrc`, incomplete tags, missing art — derived from the scan model, recomputed after fixes |
 | `src/backend/export.js` | ~110 | CSV/TXT builders for issue lists and track lists (C21); writes go through a dialog-path-only main channel |
 | `src/backend/duplicates.js` | ~170 | Duplicates/completeness report (C02), read-only: FLAC STREAMINFO MD5 from the check cache + MB track ids group same-audio copies, quality-ranked; gappy-album classification |
+| `src/backend/trainmat.js` | ~200 | Self-calibration material generator: known-good FLACs → `[good]` copies + MP3 transcodes + `[fake]` FLAC re-encodes (ffmpeg/libmp3lame), `training-manifest.json` truth, blind judge + manifest self-correction into the existing calibration flow |
 | `src/backend/paths.js` | ~90 | Shared filename sanitizers/unique-name/year helpers (C13) |
 | `src/backend/tags.js` | 1191 | 22-field abstraction over 4 tag formats, ID3 splicer, backups |
 | `src/backend/http.js` | ~120 | Shared HTTP wrapper (C10): per-host rate limit + Retry-After retry, timeouts, persistent lookup cache (24 h TTL, 1000 entries) |

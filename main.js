@@ -338,6 +338,24 @@ handleWorker('calibrate:profile');
 handleWorker('calibrate:save');
 handleWorker('calibrate:reset');
 
+// Self-calibration material generation (trainmat): source FLACs and the
+// output folder must be inside the opened library or come from a native
+// dialog. autoLearn writes the learned profile suggestion but never
+// applies it (calibrate:save stays the only apply path).
+handleWorker('trainmat:generate', (sourcePaths, outDir, opts) => {
+  const ok = (p) => { if (p != null && !underRoot(p) && !isDialogPath(p)) throw new Error('path is outside the library'); return p; };
+  for (const p of (sourcePaths || [])) ok(p);
+  return [sourcePaths, ok(outDir), opts];
+});
+handleWorker('trainmat:autoLearn', (dir) => {
+  if (!underRoot(dir) && !isDialogPath(dir)) throw new Error('path is outside the library');
+  return [dir];
+});
+handleWorker('trainmat:readManifest', (dir) => {
+  if (!underRoot(dir) && !isDialogPath(dir)) throw new Error('path is outside the library');
+  return [dir];
+});
+
 handleWorker('remux:plan');
 handleWorker('remux:run');
 handleWorker('remux:adopt');

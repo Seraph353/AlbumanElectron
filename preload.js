@@ -19,6 +19,7 @@ const channels = [
   'flaccheck:probe', 'flaccheck:checkPaths', 'flaccheck:spectrogram', 'flaccheck:resetCache',
   'http:resetCache',
   'calibrate:run', 'calibrate:judge', 'calibrate:learn', 'calibrate:profile', 'calibrate:save', 'calibrate:reset',
+  'trainmat:generate', 'trainmat:autoLearn', 'trainmat:readManifest',
   'remux:plan', 'remux:run', 'remux:adopt', 'remux:discard',
   'changes:draft', 'changes:append',
   'rename:plan', 'rename:apply', 'rename:sessions', 'rename:undo',

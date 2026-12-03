@@ -110,6 +110,14 @@ const handlers = {
   'calibrate:save': (suggestion, stats) => backend.calibrate.saveLearned(suggestion, stats),
   'calibrate:reset': () => backend.calibrate.resetLearned(),
 
+  // Self-calibration material generation (trainmat): known-good FLACs in,
+  // labeled good/fake mix out; blind judge + manifest self-correction.
+  'trainmat:generate': (sourcePaths, outDir, opts, emit) =>
+    backend.trainmat.generateTrainingMaterial(sourcePaths, outDir, opts, { emit }),
+  'trainmat:autoLearn': (dir, emit) =>
+    backend.trainmat.autoLearnFromMaterial(dir, (done, total, note) => emit({ done, total, note })),
+  'trainmat:readManifest': (dir) => backend.trainmat.readTrainingManifest(dir),
+
   'remux:plan': (p, opts) => backend.remux.planRemux(p, opts),
   'remux:run': (plan, opts) => backend.remux.runRemux(plan, opts),
   'remux:adopt': (source, candidate, opts) => backend.remux.adoptRemux(source, candidate, opts),

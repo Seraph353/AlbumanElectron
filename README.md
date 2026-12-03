@@ -108,7 +108,17 @@ behavioural spec it implements is [BACKEND.md](docs/BACKEND.md).
   ("Train detector…") and it learns the thresholds that separate them —
   or point it at an unlabeled folder you know the truth about
   ("Guess & correct…"), fix the rows it gets wrong, and let your
-  corrections do the training. Measurements run in the background with
+  corrections do the training. You can also **generate your own training
+  material** from known-good FLACs ("Generate material…"): each source is
+  copied as a `[good]` file, transcoded to an MP3 (bitrate selectable,
+  optionally kept as a `[fake src]` reference), and the MP3 is re-encoded
+  into a `[fake]` FLAC — the same recipe as the shipped corpus, with the
+  truth recorded in `training-manifest.json` and mirrored in the file
+  names. "Blind-run & self-correct" then judges the folder without
+  knowing anything, self-corrects its guesses against the manifest, and
+  learns — after which the folder opens in the normal Guess & correct
+  window for review and manual fixes. Nothing is applied without
+  Apply & Save. Measurements run in the background with
   live per-file progress — closing the training window does not cancel
   them, and reopening shows the ongoing run and its results. The shipped
   defaults always remain the fallback.
@@ -191,6 +201,7 @@ stream-copies (never re-encodes) and verifies the result before publishing.
 | `instrumentals.json` | instrumental database (`artist|title` keys) |
 | `rename_log.json` | tag→filename rename sessions (last 20) — per-session undo |
 | `mb_mappings.json` | remembered MusicBrainz release choices per artist/album |
+| `training-manifest.json` | generated self-calibration material truth (per generated folder: `[good]`/`[fake]`/`[fake src]`) |
 | `issues-<hash>.json` | persistent per-root library issue lists (Home tab) |
 | `backups/` | pre-write file-copy backup sessions (5 kept) |
 | `albuman.log` | rotating log (1 MB × 3) |

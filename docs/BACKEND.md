@@ -1652,6 +1652,32 @@ evidence never crosses the IPC boundary, only the per-file verdicts. A
 one-sided label set (no fakes or no genuine) is refused rather than
 silently learned.
 
+**Generated material** (`trainmat.js`, IPC `trainmat:*`, GUI "Generate
+material…" in the training window — Electron port addition): the user
+supplies known-good FLACs (explicit paths or a folder walked for `.flac`,
+each header-verified as a native FLAC) and an output folder. Per source
+the program writes three artifacts: a byte-identical copy named
+`<stem> [good].flac`, an MP3 transcode (`ffmpeg -codec:a libmp3lame`,
+CBR bitrate option or VBR `V0`/`V2`, temp file unless "keep" is set, in
+which case it is kept as `<stem> [fake src].mp3`), and a FLAC re-encode
+of that MP3 named `<stem> [fake].flac` — the same recipe as the private
+ground-truth corpus. The truth is recorded in
+`<out>/training-manifest.json` (`{files: {rel: {kind: good|fake|ref,
+source, bitrate}}}`) and mirrored in the file names, so the user always
+knows which file is which. Generation streams per-source progress and is
+cancellable (stop after the current source; no manifest is written if the
+run is aborted). `trainmat:autoLearn` then performs the blind pass:
+`judgeFolder` runs on the generated folder without any truth, the
+manifest's truth becomes the labels (good → `real`, fake → `fake`,
+ref MP3 → `skip`), and `learnFromCorrections` trains from them —
+self-correcting the program's own guesses automatically. The payload
+carries the judged rows, the learned result and a pre-training
+accuracy count; the folder also drops straight into the existing
+Guess & correct window so the user can review, hand-correct any row, and
+apply through the same confirm-gated `calibrate:save`. Output folders
+must be inside the library or chosen via a native dialog; a folder that
+already holds a manifest is refused (pick an empty one).
+
 `spectral-profile.js` persists the learned values to
 `<config>/albuman/spectral-profile.json` (atomic tmp+rename, version 1,
 `trained_at` stamp). `flaccheck` applies the profile at module load and
