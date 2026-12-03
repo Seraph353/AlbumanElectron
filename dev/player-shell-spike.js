@@ -231,6 +231,29 @@ app.whenReady().then(async () => {
   await run(`document.getElementById('p-search').dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true }));`);
   const kb4 = await run(`document.getElementById('pview-search').classList.contains('active')`);
   check('Backspace while typing does not navigate', kb4 === true);
+  // Alt+← / Alt+→ walk back and forward
+  await run(`
+    document.querySelector('.pnav[data-pview="artists"]').click();
+    document.querySelector('#p-artists .p-card .p-tile-meta').click();
+    document.querySelector('#p-artist-albums .p-card .p-tile-meta').click();
+  `);
+  const deep2 = await run(`document.getElementById('pview-album').classList.contains('active')`);
+  check('drilled into the album again (for alt-key test)', deep2 === true);
+  await run(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true, bubbles: true }));`);
+  const alt1 = await run(`document.getElementById('pview-artist').classList.contains('active')`);
+  check('Alt+← navigates back to the artist page', alt1 === true);
+  await run(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true, bubbles: true }));`);
+  const alt2 = await run(`document.getElementById('pview-album').classList.contains('active')`);
+  check('Alt+→ navigates forward to the album page', alt2 === true);
+  // mouse thumb buttons: main relays the real app-command event shape
+  mainWindow.webContents.send('ui:command', { cmd: 'browser-backward' });
+  await new Promise(r => setTimeout(r, 300));
+  const mouseBack = await run(`document.getElementById('pview-artist').classList.contains('active')`);
+  check('mouse back button (app-command) navigates back', mouseBack === true);
+  mainWindow.webContents.send('ui:command', { cmd: 'browser-forward' });
+  await new Promise(r => setTimeout(r, 300));
+  const mouseFwd = await run(`document.getElementById('pview-album').classList.contains('active')`);
+  check('mouse forward button (app-command) navigates forward', mouseFwd === true);
 
   // -- playlists: real backend module behind stub channels --
   const pl = require(path.join(__dirname, '..', 'src', 'backend', 'playlists'));

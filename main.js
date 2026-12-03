@@ -67,6 +67,16 @@ function createWindow() {
   // (dragged links, window.open) is denied outright.
   mainWindow.webContents.on('will-navigate', (e) => e.preventDefault());
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  // Mouse thumb buttons arrive as app commands (browser-backward /
+  // browser-forward) — relay them to the renderer's player navigation
+  // instead of the (denied) history navigation.
+  mainWindow.on('app-command', (_e, cmd) => {
+    if (cmd === 'browser-backward' || cmd === 'browser-forward') {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('ui:command', { cmd });
+      }
+    }
+  });
   mainWindow.on('closed', () => {
     mainWindow = null;
     // the popout is a child of the main window — make sure it dies too

@@ -16,8 +16,10 @@ let pCurPlaylist = null; // selected playlist (read-only in player mode)
 let pQueueOpen = false;
 let pQueueStamp = '';
 let pPoppedOut = false; // the queue drawer is detached into the popout window
-// drill-in history for the back button / Backspace-Escape keys
-let pNavStack = [];      // [{ view, artist, album, playlist }]
+// drill-in history for the back button / Backspace-Escape / Alt-arrows /
+// mouse thumb buttons (browser-style backward+forward)
+let pNavStack = [];      // back history: [{ view, artist, album, playlist }]
+let pFwdStack = [];      // forward history (filled by going back)
 
 const $p = (id) => document.getElementById(id);
 
@@ -253,30 +255,50 @@ async function loadHeroArt(img, artFile) {
   } catch {}
 }
 
-// ---- navigation history (back button / Backspace-Escape) ----
+// ---- navigation history (back/forward) ----
+const pStateSnap = () => ({ view: pView, artist: pCurArtist, album: pCurAlbum, playlist: pCurPlaylist });
+function pRestoreState(s) {
+  pCurArtist = s.artist;
+  pCurAlbum = s.album;
+  pCurPlaylist = s.playlist;
+  pshow(s.view);
+}
 function pPushState() {
-  pNavStack.push({ view: pView, artist: pCurArtist, album: pCurAlbum, playlist: pCurPlaylist });
+  pNavStack.push(pStateSnap());
   if (pNavStack.length > 50) pNavStack.shift();
+  pFwdStack = []; // a new branch invalidates forward history
 }
 function pGoBack() {
   const prev = pNavStack.pop();
   if (!prev) {
-    // nothing deeper behind — fall back to the home view
+    // nothing deeper behind — fall back to the home view (forward can
+    // still return to where you were)
+    pFwdStack.push(pStateSnap());
     pCurArtist = null; pCurAlbum = null; pCurPlaylist = null;
     pshow('home');
     return;
   }
-  pCurArtist = prev.artist;
-  pCurAlbum = prev.album;
-  pCurPlaylist = prev.playlist;
-  pshow(prev.view);
+  pFwdStack.push(pStateSnap());
+  if (pFwdStack.length > 50) pFwdStack.shift();
+  pRestoreState(prev);
 }
-// keyboard back: Escape/Backspace, player mode only, never while typing
-// or with a modal open; closes the expanded view / queue drawer first
+function pGoForward() {
+  const next = pFwdStack.pop();
+  if (!next) return;
+  pNavStack.push(pStateSnap());
+  if (pNavStack.length > 50) pNavStack.shift();
+  pRestoreState(next);
+}
+// keyboard + mouse-style back/forward: Escape/Backspace walk back,
+// Alt+←/Alt+→ (and the mouse thumb buttons relayed from main as
+// browser-backward/browser-forward app commands) walk back/forward.
+// Player mode only, never while typing or with a modal open; Escape
+// closes the expanded view / queue drawer first.
 function wirePlayerKeys() {
   document.addEventListener('keydown', (e) => {
     if (document.body.dataset.mode !== 'player') return;
-    if (e.key !== 'Escape' && e.key !== 'Backspace') return;
+    if (e.key !== 'Escape' && e.key !== 'Backspace' &&
+        !(e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight'))) return;
     const t = e.target;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
     if (document.getElementById('modal-root').innerHTML !== '') return;
@@ -286,14 +308,22 @@ function wirePlayerKeys() {
       e.preventDefault();
       return;
     }
-    if (pQueueOpen) {
+    if (pQueueOpen && e.key !== 'ArrowRight' && !e.altKey) {
       pQueueOpen = false;
       $p('p-queue').hidden = true;
       e.preventDefault();
       return;
     }
+    if (e.altKey && e.key === 'ArrowLeft') { pGoBack(); e.preventDefault(); return; }
+    if (e.altKey && e.key === 'ArrowRight') { pGoForward(); e.preventDefault(); return; }
     pGoBack();
     e.preventDefault();
+  });
+  // mouse thumb buttons: main relays the window's app-command events
+  window.albuman.on('ui:command', (c) => {
+    if (document.body.dataset.mode !== 'player') return;
+    if (c && c.cmd === 'browser-backward') pGoBack();
+    else if (c && c.cmd === 'browser-forward') pGoForward();
   });
 }
 
