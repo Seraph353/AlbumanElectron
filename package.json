@@ -43,7 +43,8 @@
     "publish": {
       "provider": "github",
       "owner": "Seraph353",
-      "repo": "AlbumanElectron"
+      "repo": "AlbumanElectron",
+      "releaseType": "release"
     },
     "linux": {
       "target": [
