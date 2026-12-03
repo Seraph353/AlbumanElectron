@@ -156,7 +156,10 @@ suggested order:
    itself still flattens the folders.
 2. **Feature work from §5** beyond the MB fetch: file renaming from tags
    (§5.2), duplicate detection (§5.3), watch mode (§5.4), the backup/undo
-   browser (§5.5), etc.
+   browser (§5.5), etc. A read-only survey of how the sibling projects
+   implement these (and other candidates) is in
+   [CROSS_PROJECT_IDEAS.md](CROSS_PROJECT_IDEAS.md) — draft, awaiting owner
+   prioritisation, not scheduled work.
 3. **Corpus growth**: `context/` holds one album (acloudyskye). More albums
    — dark masters, dynamic material, other MP3 encoders — would strengthen
    the spectral validation; the corpus's own `CONTEXT.md` instructs asking

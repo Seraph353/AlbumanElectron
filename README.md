@@ -258,3 +258,5 @@ convenient. (The license field is set per the owner's choice.)
   log, numbers, lock-in.
 - [report.md](docs/report.md) — the 2026-11 code review this cleanup round came
   from, with remediation status.
+- [CROSS_PROJECT_IDEAS.md](docs/CROSS_PROJECT_IDEAS.md) — draft survey of
+  candidate features from the sibling projects; not scheduled work.
