@@ -190,6 +190,55 @@ app.whenReady().then(async () => {
     check('popout window closed', popoutWin === null || popoutWin.isDestroyed());
   }
 
+  // -- playlists: real backend module behind stub channels --
+  const pl = require(path.join(__dirname, '..', 'src', 'backend', 'playlists'));
+  ipcMain.handle('playlists:list', wrap((root) => pl.listPlaylists(root)));
+  ipcMain.handle('playlists:create', wrap((root, name) => pl.createPlaylist(root, name)));
+  ipcMain.handle('playlists:setTracks', wrap((root, id, tracks) => pl.setPlaylistTracks(root, id, tracks)));
+  const created = await run(`api('playlists:create', state.root, 'Spike Mix').then(r => r.name)`);
+  check('manager create channel works (real backend)', created === 'Spike Mix', created);
+  const ids = await run(`api('playlists:list', state.root).then(l => l.map(p => p.id))`);
+  await run(`api('playlists:setTracks', state.root, ${JSON.stringify(ids[0])}, state.artists[0].albums[0].tracks.map(t => ({ path: t.path, title: t.title, artist: t.artist, album: t.album, duration: t.duration })))`);
+  await run(`switchTab('playlists'); refreshPlaylistsTab();`);
+  const mgrTab = await run(`new Promise(res => setTimeout(() => res({
+    active: document.getElementById('tab-playlists').classList.contains('active'),
+    items: [...document.querySelectorAll('#pl-list li')].map(li => li.textContent),
+    rows: document.querySelectorAll('#pl-tracks .pl-track').length,
+  }), 400));`);
+  check('manager Playlists tab lists the playlist', mgrTab.active && mgrTab.items[0] === 'Spike Mix (3)', mgrTab.items[0]);
+  check('manager playlist detail shows its tracks', mgrTab.rows === 3);
+  const removed = await run(`(function () {
+    const btn = document.getElementById('pl-tracks').querySelector('.p-mini[title="Remove from playlist"]');
+    if (!btn) return false;
+    btn.click();
+    return true;
+  })()`);
+  const afterDel = await run(`new Promise(res => setTimeout(() => res(document.querySelectorAll('#pl-tracks .pl-track').length), 400));`);
+  check('manager remove-from-playlist persists (3 → 2)', removed === true && afterDel === 2, `removed=${removed} rows=${afterDel}`);
+
+  // player mode: read-only playlists view, play from a row
+  await run(`setMode('player'); pshow('playlists');`);
+  await new Promise(r => setTimeout(r, 400));
+  const plView = await run(`({
+    cards: document.querySelectorAll('#p-playlists .p-card').length,
+    hint: document.getElementById('p-playlists').textContent,
+  })`);
+  check('player playlists view lists the playlist', plView.cards === 1, plView.cards);
+  await run(`document.querySelector('#p-playlists .p-card').click();`);
+  await new Promise(r => setTimeout(r, 300));
+  const plDetail = await run(`({
+    visible: !document.getElementById('p-pl-detail').hidden,
+    name: document.getElementById('p-pl-name').textContent,
+    rows: document.querySelectorAll('#p-pl-tracks .p-track').length,
+    editControls: !!document.querySelector('#p-pl-tracks button[title="Remove from playlist"]'),
+  })`);
+  check('player playlist detail opens (read-only, no edit buttons)',
+    plDetail.visible && plDetail.name === 'Spike Mix' && plDetail.rows === 2 && plDetail.editControls === false,
+    `${plDetail.name} rows=${plDetail.rows}`);
+  await run(`document.querySelector('#p-pl-tracks .p-track').click();`);
+  const plPlay = await run(`playerEngine.snapshot()`);
+  check('clicking a playlist row starts playback from there', plPlay.queue.pos === 0 && plPlay.current.title === 'T2', plPlay.current.title);
+
   const realErrors = errors.filter(m => !/autoplay|AudioContext|not-allowed|play\(\) failed/i.test(m));
   check('no console errors', realErrors.length === 0, realErrors.slice(0, 3).join(' | '));
 

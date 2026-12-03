@@ -19,7 +19,10 @@ behavioural spec it implements is [BACKEND.md](docs/BACKEND.md).
   tiles), per-album and per-track play actions, a now-playing bar with
   transport/seek/volume, a YouTube-Music-style queue (per-item album-art
   thumbnails, drag to reorder, click to jump, remove), and an expanded
-  now-playing view. The queue can pop out into its own always-available
+  now-playing view. **Playlists** are stored per library root: created,
+  renamed, reordered and deleted in the manager's ♪ Playlists tab (tracks
+  added from a Tags-tab selection), played and queued in the player mode,
+  exported as `.m3u`. The queue can pop out into its own always-available
   window (media-player-style) that keeps working when you switch to the
   manager mode. The manager shell shows the running queue in a read-only
   sidebar with a single play/pause button. Audio streams over an
@@ -225,6 +228,7 @@ stream-copies (never re-encodes) and verifies the result before publishing.
 | `training-manifest.json` | generated self-calibration material truth (per generated folder: `[good]`/`[fake]`/`[fake src]`) |
 | `issues-<hash>.json` | persistent per-root library issue lists (Home tab) |
 | `player_state.json` | persistent playback session (queue + position + shuffle/repeat/volume) — restored paused on the next launch under the same library root |
+| `playlists-<hash>.json` | one playlist store per library root — create/rename/delete/reorder in the manager's ♪ Playlists tab, add tracks from a Tags-tab selection ("Add to Playlist…"), play/queue them in the player mode, export as `.m3u` |
 | `backups/` | pre-write file-copy backup sessions (5 kept) |
 | `albuman.log` | rotating log (1 MB × 3) |
 

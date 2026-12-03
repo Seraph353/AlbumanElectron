@@ -26,6 +26,7 @@ const state = {
   root: null, artists: [], curArtist: null, curAlbum: null,
   tagTouched: new Set(), tagLoading: false, tagValues: {},
   lyricsStop: false, settings: {},
+  playlists: [], plSel: null, // per-root playlists (manager editing tab)
 };
 
 const $ = (id) => document.getElementById(id);
@@ -110,9 +111,178 @@ async function restorePlayerSession() {
   } catch {}
 }
 
+// ---------- playlists (manager editing tab, phase 4) ----------
+// Per-root CRUD over the playlists:* worker channels (the backend module
+// owns its file — no paths cross the boundary). Editing is a manager-mode
+// surface only (owner's separation rule); the player shell reads and
+// plays playlists but cannot change them.
+function playlistRef(t) {
+  return {
+    path: t.path, title: t.title,
+    artist: t.artist || (state.curAlbum ? state.curAlbum.artist : ''),
+    album: t.album || (state.curAlbum ? state.curAlbum.name : ''),
+    duration: t.duration || 0,
+  };
+}
+function selectedPlaylist() {
+  return state.playlists.find(p => p.id === state.plSel) || state.playlists[0] || null;
+}
+async function savePlaylistTracks(pl, tracks) {
+  const r = await api('playlists:setTracks', state.root, pl.id, tracks).catch(e => {
+    $('pl-status').textContent = String((e && e.message) || e);
+    return null;
+  });
+  if (r) { state.playlists = await api('playlists:list', state.root); renderPlaylistDetail(); }
+  return r;
+}
+async function refreshPlaylistsTab() {
+  if (!state.root) {
+    state.playlists = []; state.plSel = null;
+    $('pl-list').innerHTML = '';
+    $('pl-tracks').innerHTML = '';
+    $('pl-detail-title').textContent = 'Tracks';
+    return;
+  }
+  state.playlists = await api('playlists:list', state.root).catch(() => []);
+  if (state.plSel && !state.playlists.some(p => p.id === state.plSel)) state.plSel = null;
+  const ul = $('pl-list'); ul.innerHTML = '';
+  for (const p of state.playlists) {
+    const li = document.createElement('li');
+    li.textContent = `${p.name} (${p.tracks.length})`;
+    li.dataset.id = p.id;
+    if (p.id === (state.plSel || (state.playlists[0] && state.playlists[0].id))) li.classList.add('sel');
+    li.onclick = () => { state.plSel = p.id; refreshPlaylistsTab(); };
+    ul.appendChild(li);
+  }
+  state.plSel = selectedPlaylist() ? selectedPlaylist().id : null;
+  renderPlaylistDetail();
+}
+function renderPlaylistDetail() {
+  const pl = selectedPlaylist();
+  const ol = $('pl-tracks');
+  ol.innerHTML = '';
+  $('pl-detail-title').textContent = pl ? `${pl.name} — ${pl.tracks.length} track(s)` : 'Tracks';
+  if (!pl) { $('pl-hint').hidden = false; return; }
+  $('pl-hint').hidden = pl.tracks.length > 0;
+  pl.tracks.forEach((t, i) => {
+    const li = document.createElement('li');
+    li.className = 'pl-track';
+    li.innerHTML = `<span class="muted">${i + 1}</span><span>${esc(t.title || t.path.split('/').pop())}</span><span class="muted">${esc(t.artist || '')}</span>`;
+    const acts = document.createElement('span');
+    acts.className = 'p-trackacts';
+    const up = document.createElement('button');
+    up.className = 'p-mini'; up.textContent = '↑'; up.title = 'Move up';
+    up.onclick = () => {
+      if (i === 0) return;
+      const tracks = pl.tracks.slice();
+      [tracks[i - 1], tracks[i]] = [tracks[i], tracks[i - 1]];
+      savePlaylistTracks(pl, tracks);
+    };
+    const down = document.createElement('button');
+    down.className = 'p-mini'; down.textContent = '↓'; down.title = 'Move down';
+    down.onclick = () => {
+      if (i + 1 >= pl.tracks.length) return;
+      const tracks = pl.tracks.slice();
+      [tracks[i + 1], tracks[i]] = [tracks[i], tracks[i + 1]];
+      savePlaylistTracks(pl, tracks);
+    };
+    const del = document.createElement('button');
+    del.className = 'p-mini'; del.textContent = '✕'; del.title = 'Remove from playlist';
+    del.onclick = () => savePlaylistTracks(pl, pl.tracks.filter((_, k) => k !== i));
+    acts.append(up, down, del);
+    li.appendChild(acts);
+    ol.appendChild(li);
+  });
+}
+function wirePlaylists() {
+  $('pl-create').onclick = async () => {
+    const name = ($('pl-new-name').value || '').trim();
+    if (!name) { $('pl-status').textContent = 'Enter a playlist name first.'; return; }
+    const r = await api('playlists:create', state.root, name).catch(e => {
+      $('pl-status').textContent = String((e && e.message) || e); return null;
+    });
+    if (r) {
+      $('pl-new-name').value = '';
+      $('pl-status').textContent = `Created "${r.name}".`;
+      state.plSel = r.id;
+      refreshPlaylistsTab();
+    }
+  };
+  $('pl-rename').onclick = async () => {
+    const pl = selectedPlaylist();
+    if (!pl) { $('pl-status').textContent = 'Select a playlist first.'; return; }
+    const name = prompt('Rename playlist:', pl.name);
+    if (!name) return;
+    const r = await api('playlists:rename', state.root, pl.id, name).catch(e => {
+      $('pl-status').textContent = String((e && e.message) || e); return null;
+    });
+    if (r) refreshPlaylistsTab();
+  };
+  $('pl-delete').onclick = async () => {
+    const pl = selectedPlaylist();
+    if (!pl) { $('pl-status').textContent = 'Select a playlist first.'; return; }
+    if (!confirm(`Delete playlist "${pl.name}"? (The audio files are not touched.)`)) return;
+    await api('playlists:delete', state.root, pl.id).catch(e => {
+      $('pl-status').textContent = String((e && e.message) || e); return null;
+    });
+    state.plSel = null;
+    refreshPlaylistsTab();
+  };
+  $('pl-export').onclick = async () => {
+    const pl = selectedPlaylist();
+    if (!pl) { $('pl-status').textContent = 'Select a playlist first.'; return; }
+    if (!pl.tracks.length) { $('pl-status').textContent = 'The playlist is empty.'; return; }
+    const text = await api('playlists:m3u', state.root, pl.id).catch(e => {
+      $('pl-status').textContent = String((e && e.message) || e); return null;
+    });
+    if (text == null) return;
+    const target = await api('dialog:saveFile', `${pl.name.replace(/[\\/:*?"<>|]/g, '_')}.m3u`).catch(() => null);
+    if (!target) return;
+    const ok = await api('export:write', target, text).catch(e => {
+      $('pl-status').textContent = String((e && e.message) || e); return null;
+    });
+    if (ok) $('pl-status').textContent = `Exported ${target}`;
+  };
+  // Add the Tags tab's current selection to a playlist (manager editing).
+  $('btn-tags-playlist').onclick = () => openAddToPlaylist();
+}
+function openAddToPlaylist() {
+  const tracks = selectedTagTracks().map(playlistRef);
+  if (!tracks.length || !state.root) return;
+  const opts = state.playlists.map(p => `<option value="${esc(p.id)}">${esc(p.name)} (${p.tracks.length})</option>`).join('');
+  const m = modal(`<h3>Add ${tracks.length} track(s) to playlist</h3>
+    <label>Playlist<br><select id="m-pl">${opts}</select></label>
+    <label>…or create new: <input id="m-pl-new" type="text" placeholder="New playlist name"></label>
+    <div class="row"><button id="m-pl-ok" class="primary">Add</button><button id="m-cancel">Cancel</button></div>
+    <div id="m-pl-status" class="status"></div>`);
+  m.querySelector('#m-cancel').onclick = closeModal;
+  m.querySelector('#m-pl-ok').onclick = async () => {
+    const newId = m.querySelector('#m-pl-new').value.trim();
+    let plId = m.querySelector('#m-pl').value;
+    const st = m.querySelector('#m-pl-status');
+    try {
+      if (newId) {
+        const created = await api('playlists:create', state.root, newId);
+        plId = created.id;
+      }
+      const list = await api('playlists:list', state.root);
+      const pl = list.find(p => p.id === plId);
+      if (!pl) throw new Error('no such playlist');
+      await api('playlists:setTracks', state.root, plId, pl.tracks.concat(tracks));
+      state.playlists = await api('playlists:list', state.root);
+      state.plSel = plId;
+      status(`Added ${tracks.length} track(s) to "${pl.name}".`);
+      closeModal();
+      refreshPlaylistsTab();
+    } catch (e) {
+      st.textContent = String((e && e.message) || e);
+    }
+  };
+}
+
 // ---------- startup ----------
 async function init() {
-  wireToolbar(); wireTabs(); wireAlbumArt(); wireArtistArt(); wireLyrics(); wireTags(); wireUpdates(); wireQueueSide(); wirePlayerUI();
+  wireToolbar(); wireTabs(); wireAlbumArt(); wireArtistArt(); wireLyrics(); wireTags(); wirePlaylists(); wireUpdates(); wireQueueSide(); wirePlayerUI();
   const rc = $('issues-recompute');
   if (rc) rc.onclick = () => refreshIssues();
   const ex = $('issues-export');
@@ -236,6 +406,7 @@ function refreshAllTabs() {
   refreshArtistArt();
   refreshLyricsTab();
   refreshTagsTab();
+  refreshPlaylistsTab();
 }
 
 // Contextual tabs: a feature tab exists only while its subject is selected.
@@ -250,6 +421,7 @@ function visibleTabs() {
     { id: 'artistart', visible: hasArtist },
     { id: 'lyrics', visible: hasAlbum },
     { id: 'tags', visible: hasAlbum },
+    { id: 'playlists', visible: true },
   ];
 }
 function updateTabVisibility() {

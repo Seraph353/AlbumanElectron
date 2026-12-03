@@ -12,6 +12,7 @@
 let pView = 'home';
 let pCurArtist = null;   // artist model object
 let pCurAlbum = null;    // { artist, album } entry from allAlbums()
+let pCurPlaylist = null; // selected playlist (read-only in player mode)
 let pQueueOpen = false;
 let pQueueStamp = '';
 let pPoppedOut = false; // the queue drawer is detached into the popout window
@@ -155,6 +156,75 @@ function pRefreshView(view) {
     });
   } else if (view === 'search') {
     pRunSearch();
+  } else if (view === 'playlists') {
+    pRenderPlaylists();
+  }
+}
+
+// ---- playlists view (player mode is read-only: play and queue only) ----
+async function pRenderPlaylists() {
+  if (!state.root) {
+    $p('p-pl-browser').hidden = false;
+    $p('p-pl-detail').hidden = true;
+    pEmptyHint($p('p-playlists'), 'Open a library to see its playlists.');
+    return;
+  }
+  // playlists are per-root; fetch fresh on every entry (cheap, cached file)
+  const list = await api('playlists:list', state.root).catch(() => []);
+  if (pCurPlaylist) {
+    // detail view
+    const pl = list.find(p => p.id === pCurPlaylist.id);
+    if (!pl) { pCurPlaylist = null; pRenderPlaylists(); return; }
+    $p('p-pl-browser').hidden = true;
+    $p('p-pl-detail').hidden = false;
+    $p('p-pl-name').textContent = pl.name;
+    $p('p-pl-sub').textContent = `${pl.tracks.length} track(s)`;
+    $p('p-pl-art').hidden = true;
+    $p('p-pl-art').removeAttribute('src');
+    const arts = [...new Set(pl.tracks.map(t => t.path).map(p => {
+      const hit = findTrackByPath(p);
+      return hit ? hit.album.art_file : null;
+    }).filter(Boolean))];
+    if (arts.length) cardArt($p('p-pl-art'), arts[0]);
+    const ol = $p('p-pl-tracks');
+    ol.innerHTML = '';
+    pl.tracks.forEach((t, i) => {
+      const li = document.createElement('li');
+      li.className = 'p-track';
+      li.innerHTML = `<span class="p-tracknum muted">${i + 1}</span><span class="p-tracktitle">${esc(t.title || t.path.split('/').pop())}</span><span class="muted">${esc(t.artist || '')}</span><span class="muted p-trackdur">${pbFmt(t.duration)}</span>`;
+      const acts = document.createElement('span');
+      acts.className = 'p-trackacts';
+      const bNext = document.createElement('button');
+      bNext.className = 'p-mini'; bNext.title = 'Play next'; bNext.textContent = '⇥';
+      bNext.onclick = (e) => { e.stopPropagation(); playerEngine.playNext([t]); };
+      const bQueue = document.createElement('button');
+      bQueue.className = 'p-mini'; bQueue.title = 'Add to queue'; bQueue.textContent = '＋';
+      bQueue.onclick = (e) => { e.stopPropagation(); playerEngine.addToQueue([t]); };
+      acts.append(bNext, bQueue);
+      li.appendChild(acts);
+      li.onclick = () => { playerEngine.play(pl.tracks, i); status(`Playing playlist "${pl.name}" from ${t.title}.`); };
+      ol.appendChild(li);
+    });
+  } else {
+    // list view
+    $p('p-pl-browser').hidden = false;
+    $p('p-pl-detail').hidden = true;
+    const box = $p('p-playlists');
+    box.innerHTML = '';
+    if (!list.length) { pEmptyHint(box, 'No playlists yet — create one in the manager mode (♪ Playlists tab).'); return; }
+    for (const pl of list) {
+      const card = document.createElement('div');
+      card.className = 'p-card';
+      card.innerHTML = `<div class="p-tile-art">♪</div><div class="p-tile-meta"><div class="p-tile-title">${esc(pl.name)}</div><div class="muted">${pl.tracks.length} track(s)</div></div>`;
+      const play = document.createElement('button');
+      play.className = 'p-card-play';
+      play.textContent = '▶';
+      play.title = 'Play playlist';
+      play.onclick = (e) => { e.stopPropagation(); if (pl.tracks.length) { playerEngine.play(pl.tracks, 0); status(`Playing playlist "${pl.name}".`); } };
+      card.appendChild(play);
+      card.onclick = () => { pCurPlaylist = { id: pl.id }; pRenderPlaylists(); };
+      box.appendChild(card);
+    }
   }
 }
 function pRefresh() { pRefreshView(pView); updatePBarStatic(); }
@@ -327,8 +397,27 @@ function paintTransport(prefix, s) {
 function wirePlayerUI() {
   // nav
   document.querySelectorAll('.pnav').forEach(btn => {
-    btn.onclick = () => pshow(btn.dataset.pview);
+    btn.onclick = () => { pCurPlaylist = null; pshow(btn.dataset.pview); };
   });
+  $p('p-pl-back').onclick = () => { pCurPlaylist = null; pRenderPlaylists(); };
+  $p('p-pl-play').onclick = async () => {
+    if (!pCurPlaylist || !state.root) return;
+    const list = await api('playlists:list', state.root).catch(() => []);
+    const pl = list.find(x => x.id === pCurPlaylist.id);
+    if (pl && pl.tracks.length) {
+      playerEngine.play(pl.tracks, 0);
+      status(`Playing playlist "${pl.name}".`);
+    }
+  };
+  $p('p-pl-queue').onclick = async () => {
+    if (!pCurPlaylist || !state.root) return;
+    const list = await api('playlists:list', state.root).catch(() => []);
+    const pl = list.find(x => x.id === pCurPlaylist.id);
+    if (pl) {
+      const n = playerEngine.addToQueue(pl.tracks);
+      status(`Queued ${n} track(s) from "${pl.name}".`);
+    }
+  };
   $p('p-open').onclick = async () => {
     const root = await api('dialog:openFolder').catch(() => null);
     if (!root) return;

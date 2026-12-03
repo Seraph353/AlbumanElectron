@@ -16,6 +16,7 @@ const channels = [
   'mb:albumMeta', 'mb:search', 'mb:release', 'mb:remember',
   'settings:get', 'settings:merge',
   'player:saveState', 'player:loadState',
+  'playlists:list', 'playlists:create', 'playlists:delete', 'playlists:rename', 'playlists:setTracks', 'playlists:m3u',
   'popout:open', 'popout:close', 'popout:sync', 'popout:cmd',
   'repair:scanFile', 'repair:repairFile', 'repair:scanPaths', 'repair:repairPaths',
   'flaccheck:probe', 'flaccheck:checkPaths', 'flaccheck:spectrogram', 'flaccheck:resetCache',

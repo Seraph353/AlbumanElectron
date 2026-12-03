@@ -92,6 +92,7 @@ All channels return the same envelope: `{ok: true, result}` or
 | `src/backend/rename.js` | ~170 | Tag→filename rename (C01): plan from a template, per-item apply, JSON undo log with validated undo |
 | `src/backend/issues.js` | ~90 | Persistent per-root issue lists (C05): missing/unsynced `.lrc`, incomplete tags, missing art — derived from the scan model, recomputed after fixes |
 | `src/backend/export.js` | ~110 | CSV/TXT builders for issue lists and track lists (C21); writes go through a dialog-path-only main channel |
+| `src/backend/playlists.js` | ~180 | Per-root playlists (phase 4): `playlists-<sha1(root)>.json` in the config dir (Q8 idiom — the module owns its file, no renderer-chosen paths, no trust rules); validated track refs, name/truncate validation, M3U text builder (export still via the dialog-only `export:write` channel). Editing is a manager-mode surface; the player shell only reads and plays |
 | `src/backend/duplicates.js` | ~170 | Duplicates/completeness report (C02), read-only: FLAC STREAMINFO MD5 from the check cache + MB track ids group same-audio copies, quality-ranked; gappy-album classification |
 | `src/backend/trainmat.js` | ~200 | Self-calibration material generator: known-good FLACs → `[good]` copies + MP3 transcodes + `[fake]` FLAC re-encodes (ffmpeg/libmp3lame), `training-manifest.json` truth, blind judge + manifest self-correction into the existing calibration flow |
 | `src/backend/paths.js` | ~90 | Shared filename sanitizers/unique-name/year helpers (C13) |
@@ -341,7 +342,7 @@ worth knowing:
 npm test        # node --test test/*.test.js
 ```
 
-242 tests, stdlib `node:test` only. Layout:
+251 tests, stdlib `node:test` only. Layout:
 
 | File | Covers |
 |---|---|
@@ -352,6 +353,7 @@ npm test        # node --test test/*.test.js
 | `test/media-protocol.test.js` | Playback streaming: URL build/parse, trust + extension validation, Range parsing, content types |
 | `test/queue-model.test.js` | Play queue: order/shuffle determinism, repeat modes, mutations (insert/remove/reorder), snapshot/restore |
 | `test/player-state.test.js` | Player session persistence: round-trip, junk validation, queue cap, corrupt-file discard |
+| `test/playlists.test.js` | Per-root playlists: CRUD, name validation, root independence, track-ref validation, M3U text |
 | `test/backend-worker.test.js` | Worker bridge protocol, error propagation, junk-file scan, concurrency |
 | `test/incremental.test.js` | Single-decode spectrogram, incremental rescan reuse, new-file pickup |
 | `test/flaccheck-spectral.test.js` | Spectral heuristic maths: wall sign, notch gate, window matching, album-context corroboration |

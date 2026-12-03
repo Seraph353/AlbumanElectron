@@ -48,6 +48,7 @@
       <button data-tab="albumart" id="tabbtn-albumart" class="tabbtn">Album Art</button>
       <button data-tab="lyrics" id="tabbtn-lyrics" class="tabbtn edit">♪ Lyrics</button>
       <button data-tab="tags" id="tabbtn-tags" class="tabbtn edit">✎ Tags</button>
+      <button data-tab="playlists" id="tabbtn-playlists" class="tabbtn">♪ Playlists</button>
     </nav>
 
     <main id="main-pane">
@@ -160,6 +161,30 @@
         </div>
       </section>
 
+      <section id="tab-playlists" class="tab">
+        <div class="tags-grid">
+          <div class="card">
+            <h4>Playlists <span class="muted">(per library root)</span></h4>
+            <div class="toolbar-row">
+              <input id="pl-new-name" type="text" placeholder="New playlist name…" class="pl-input">
+              <button id="pl-create" class="btn mini primary">Create</button>
+            </div>
+            <ul id="pl-list" class="multisel"></ul>
+            <div class="toolbar-row wrap">
+              <button id="pl-rename" class="btn mini ghost">Rename…</button>
+              <button id="pl-delete" class="btn mini danger-ghost">Delete</button>
+              <button id="pl-export" class="btn mini">Export .m3u…</button>
+            </div>
+            <div id="pl-status" class="status"></div>
+          </div>
+          <div class="card">
+            <h4 id="pl-detail-title">Tracks</h4>
+            <ol id="pl-tracks" class="pl-tracks"></ol>
+            <div id="pl-hint" class="muted">Select a playlist on the left. Add tracks from an album's Tags tab via “Add to Playlist…”.</div>
+          </div>
+        </div>
+      </section>
+
       <section id="tab-tags" class="tab">
         <div class="tags-grid">
           <div class="card">
@@ -171,6 +196,7 @@
               <button id="btn-tags-mb" class="btn ghost">MusicBrainz…</button>
               <button id="btn-tags-rename" class="btn ghost">Rename from Tags…</button>
               <button id="btn-tags-lyrics" class="btn ghost">Lyrics in Tags…</button>
+              <button id="btn-tags-playlist" class="btn ghost">Add to Playlist…</button>
               <button id="btn-tags-restore" class="btn ghost">Restore Backup…</button>
             </div>
           </div>
@@ -262,8 +288,25 @@
         <div id="p-albums" class="p-grid"></div>
       </section>
       <section id="pview-playlists" class="pview">
-        <h2>Playlists</h2>
-        <div id="p-playlists" class="muted">Playlists arrive in the next phase.</div>
+        <div id="p-pl-browser">
+          <h2>Playlists</h2>
+          <div id="p-playlists" class="p-grid"></div>
+        </div>
+        <div id="p-pl-detail" hidden>
+          <button id="p-pl-back" class="btn mini ghost">← Playlists</button>
+          <div class="p-hero">
+            <img id="p-pl-art" alt="">
+            <div>
+              <h2 id="p-pl-name">—</h2>
+              <div id="p-pl-sub" class="muted"></div>
+              <div class="toolbar-row">
+                <button id="p-pl-play" class="btn primary">▶ Play playlist</button>
+                <button id="p-pl-queue" class="btn ghost">+ Add playlist to queue</button>
+              </div>
+            </div>
+          </div>
+          <ol id="p-pl-tracks" class="p-tracks"></ol>
+        </div>
       </section>
       <section id="pview-artist" class="pview">
         <div class="p-hero">

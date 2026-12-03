@@ -489,6 +489,17 @@ handleWorker('export:tracklist', (artists, format, scope) => {
   if (format !== 'csv' && format !== 'txt') throw new Error('unknown export format');
   return [artists, format, scope];
 });
+// Per-root playlists (phase 4): the backend module owns its file
+// (playlists-<sha1(root)>.json in the config dir) — the renderer passes
+// the root plus data, never a file path, so no trust rules. Track paths
+// re-validate at play time via the media protocol.
+handleWorker('playlists:list');
+handleWorker('playlists:create');
+handleWorker('playlists:delete');
+handleWorker('playlists:rename');
+handleWorker('playlists:setTracks');
+handleWorker('playlists:m3u');
+
 handle('dialog:saveFile', async (defaultName) => {
   const r = await dialog.showSaveDialog(mainWindow, { defaultPath: String(defaultName || 'export.txt') });
   if (r.canceled || !r.filePath) return null;
