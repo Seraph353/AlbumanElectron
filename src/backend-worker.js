@@ -115,6 +115,12 @@ const handlers = {
   'rename:sessions': () => backend.rename.undoSessions(),
   'rename:undo': (ts, root) => backend.rename.undoRenames(ts, root),
 
+  'issues:compute': (root, artists) => {
+    const issues = backend.issues.computeIssues(root, artists);
+    return backend.issues.saveIssues(root, issues);
+  },
+  'issues:get': (root) => backend.issues.loadIssues(root),
+
   // Generic job runner (C11). jobs:demo is the bridge test channel — it
   // paces runItems() so cancel semantics can be exercised end-to-end.
   'jobs:demo': async (items, token, emit) => {

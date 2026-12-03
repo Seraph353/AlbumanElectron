@@ -45,6 +45,8 @@ function closeModal() { $('modal-root').innerHTML = ''; }
 // ---------- startup ----------
 async function init() {
   wireToolbar(); wireTabs(); wireAlbumArt(); wireArtistArt(); wireLyrics(); wireTags(); wireUpdates();
+  const rc = $('issues-recompute');
+  if (rc) rc.onclick = () => refreshIssues();
   try { state.settings = await api('settings:get'); } catch { state.settings = {}; }
   applyTheme(state.settings.theme);
   const last = state.settings.last_root || null;
@@ -148,6 +150,7 @@ function selectAlbum(a, b) {
 function refreshAllTabs() {
   updateTabVisibility();
   refreshHome();
+  refreshIssues();
   refreshAlbumArt();
   refreshArtistArt();
   refreshLyricsTab();
@@ -232,6 +235,68 @@ function updateAlbumBanner() {
   banner.hidden = !show;
   banner.classList.toggle('collapsed', show && tab !== 'albumart');
 }
+// ---------- library issue lists (C05) ----------
+// Persistent per-root lists derived from the scanned model (no second
+// scanner): missing/unsynced .lrc, incomplete tags, untaggable files,
+// missing embedded/album/artist art. Recomputed after every model
+// refresh so fixes drop out without a full rescan.
+const ISSUE_LABELS = {
+  missing_lrc: 'no .lrc sidecar', lrc_unsynced: '.lrc not synced',
+  incomplete_tags: 'incomplete tags', untaggable: 'untaggable',
+  no_embedded_art: 'no embedded art', missing_album_art: 'no album art',
+  missing_artist_art: 'no artist art',
+};
+function issueLabel(kind) { return ISSUE_LABELS[kind] || kind; }
+async function refreshIssues() {
+  if (!state.root) return;
+  const data = await api('issues:compute', state.root, state.artists).catch(() => null);
+  if (!data || !data.issues) return;
+  const issues = data.issues;
+  const chips = $('issues-chips');
+  const list = $('issues-list');
+  if (!chips || !list) return;
+  const kinds = issues.counts.by_kind || {};
+  const chipHtml = Object.entries(kinds).map(([k, n]) =>
+    `<span class="chip">${esc(issueLabel(k))}: ${n}</span>`).join('');
+  chips.innerHTML = chipHtml || '<span class="muted">no issues found</span>';
+  const rows = [];
+  for (const t of issues.tracks) {
+    rows.push(`<div class="row" style="justify-content:flex-start;gap:8px"><button class="btn mini" data-track="${esc(t.path)}">open</button><code style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(t.album)} — ${esc(t.title)}</code><span class="muted">${t.issues.map(issueLabel).map(esc).join(', ')}</span></div>`);
+  }
+  for (const b of issues.albums) {
+    rows.push(`<div class="row" style="justify-content:flex-start;gap:8px"><button class="btn mini" data-album="${esc(b.folder)}">open</button><code>${esc(b.artist)} — ${esc(b.album)}</code><span class="muted">${esc(issueLabel(b.issue))}</span></div>`);
+  }
+  for (const a of issues.artists) {
+    rows.push(`<div class="row" style="justify-content:flex-start;gap:8px"><button class="btn mini" data-artist="${esc(a.folder)}">open</button><code>${esc(a.artist)}</code><span class="muted">${esc(issueLabel(a.issue))}</span></div>`);
+  }
+  list.innerHTML = rows.join('') || '';
+  list.querySelectorAll('button[data-track]').forEach(btn => {
+    btn.onclick = () => {
+      const hit = findTrackByPath(btn.dataset.track);
+      if (hit) selectAlbum(hit.artist, hit.album);
+    };
+  });
+  list.querySelectorAll('button[data-album]').forEach(btn => {
+    btn.onclick = () => {
+      const hit = allAlbums().find(x => x.album.folder === btn.dataset.album);
+      if (hit) selectAlbum(hit.artist, hit.album);
+    };
+  });
+  list.querySelectorAll('button[data-artist]').forEach(btn => {
+    btn.onclick = () => {
+      const a = state.artists.find(x => x.folder === btn.dataset.artist);
+      if (a) selectArtist(a);
+    };
+  });
+}
+function findTrackByPath(p) {
+  for (const { artist, album } of allAlbums()) {
+    const t = (album.tracks || []).find(x => x.path === p);
+    if (t) return { artist, album, track: t };
+  }
+  return null;
+}
+
 function refreshHome() {
   const nArtists = state.artists.length;
   let nAlbums = 0, nTracks = 0;

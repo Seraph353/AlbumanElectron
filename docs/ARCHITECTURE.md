@@ -85,6 +85,7 @@ All channels return the same envelope: `{ok: true, result}` or
 | `src/backend/util.js` | 91 | Config dir, atomic `settings.json` (merge-safe), rotating log |
 | `src/backend/library.js` | ~440 | Scan `<root>/<Artist>/<Album>/`, multi-disc inference (CD1/Disc 2 → `disc`, B12/C04), per-root cache v5, incremental rescan, canonical `.lrc` path |
 | `src/backend/rename.js` | ~170 | Tag→filename rename (C01): plan from a template, per-item apply, JSON undo log with validated undo |
+| `src/backend/issues.js` | ~90 | Persistent per-root issue lists (C05): missing/unsynced `.lrc`, incomplete tags, missing art — derived from the scan model, recomputed after fixes |
 | `src/backend/paths.js` | ~90 | Shared filename sanitizers/unique-name/year helpers (C13) |
 | `src/backend/tags.js` | 1191 | 22-field abstraction over 4 tag formats, ID3 splicer, backups |
 | `src/backend/http.js` | ~120 | Shared HTTP wrapper (C10): per-host rate limit + Retry-After retry, timeouts, persistent lookup cache (24 h TTL, 1000 entries) |

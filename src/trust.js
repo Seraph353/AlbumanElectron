@@ -28,4 +28,6 @@ function isDialogPath(p) {
   try { return dialogPaths.has(path.resolve(String(p))); } catch { return false; }
 }
 
-module.exports = { setLibraryRoot, underRoot, requireUnderRoot, rememberDialogPath, isDialogPath };
+function getLibraryRoot() { return libraryRoot; }
+
+module.exports = { setLibraryRoot, getLibraryRoot, underRoot, requireUnderRoot, rememberDialogPath, isDialogPath };

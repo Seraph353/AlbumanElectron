@@ -14,6 +14,12 @@ behavioural spec it implements is [BACKEND.md](docs/BACKEND.md).
 
 ## Features
 
+- **Library health issues**: a persistent per-root list of everything
+  needing attention — missing or unsynced `.lrc` sidecars, incomplete
+  tags, untaggable files, missing embedded/album/artist art — shown on
+  the Home tab with an "open" button per issue that jumps straight to
+  the album. The list is recomputed on every library load and after
+  fixes, so repaired items drop out without a rescan.
 - **Library scan** of `<root>/<Artist>/<Album>/` with a per-root JSON
   cache and incremental rescans (only changed albums are re-read; each
   root's cache survives restarts and root switches). Multi-disc albums
@@ -168,6 +174,7 @@ stream-copies (never re-encodes) and verifies the result before publishing.
 | `http_cache.json` | cached online lookup results (MusicBrainz, LRCLib, Genius — 24 h TTL, capped entries; reset via Settings) |
 | `instrumentals.json` | instrumental database (`artist|title` keys) |
 | `rename_log.json` | tag→filename rename sessions (last 20) — per-session undo |
+| `issues-<hash>.json` | persistent per-root library issue lists (Home tab) |
 | `backups/` | pre-write file-copy backup sessions (5 kept) |
 | `albuman.log` | rotating log (1 MB × 3) |
 

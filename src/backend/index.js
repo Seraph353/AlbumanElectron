@@ -17,4 +17,5 @@ module.exports = {
   calibrate: require('./calibrate'),
   remux: require('./remux'),
   changes: require('./changes'),
+  issues: require('./issues'),
 };

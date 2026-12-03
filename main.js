@@ -342,6 +342,19 @@ handleWorker('rename:apply', (plans, root) => {
   return [plans, root];
 });
 handleWorker('rename:sessions');
+
+// Issue lists (C05): root must be the currently opened library; the
+// artists model is renderer state mirrored back for recomputation.
+const { getLibraryRoot } = require('./src/trust');
+handleWorker('issues:compute', (root, artists) => {
+  if (path.resolve(String(root)) !== getLibraryRoot()) throw new Error('root is not the opened library');
+  if (!Array.isArray(artists)) throw new Error('artists model required');
+  return [root, artists];
+});
+handleWorker('issues:get', (root) => {
+  if (path.resolve(String(root)) !== getLibraryRoot()) throw new Error('root is not the opened library');
+  return [root];
+});
 handleWorker('rename:undo', (ts, root) => {
   const rename = require('./src/backend/rename');
   const session = rename.findSession(ts);

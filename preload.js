@@ -20,6 +20,7 @@ const channels = [
   'remux:plan', 'remux:run', 'remux:adopt', 'remux:discard',
   'changes:draft', 'changes:append',
   'rename:plan', 'rename:apply', 'rename:sessions', 'rename:undo',
+  'issues:compute', 'issues:get',
   'jobs:cancel',
   'dialog:openFolder', 'dialog:openImage',
   'shell:open', 'shell:openExternal', 'fs:readImageB64', 'fs:deleteFile',
