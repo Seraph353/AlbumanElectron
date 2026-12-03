@@ -44,7 +44,7 @@ function closeModal() { $('modal-root').innerHTML = ''; }
 
 // ---------- startup ----------
 async function init() {
-  wireToolbar(); wireTabs(); wireAlbumArt(); wireArtistArt(); wireLyrics(); wireTags();
+  wireToolbar(); wireTabs(); wireAlbumArt(); wireArtistArt(); wireLyrics(); wireTags(); wireUpdates();
   try { state.settings = await api('settings:get'); } catch { state.settings = {}; }
   applyTheme(state.settings.theme);
   const last = state.settings.last_root || null;
@@ -1225,6 +1225,103 @@ async function openSettings() {
     try { state.settings = await api('settings:merge', patch); } catch {}
     closeModal(); status('Settings saved.');
   };
+}
+
+// ---------- auto-update ----------
+// main runs electron-updater (checks GitHub Releases on startup, downloads
+// in the background) and streams state on update:state. The renderer only
+// surfaces it: a small notifier pill in the topbar while an update is
+// available, and an update window where the user picks what happens —
+// nothing installs without that choice.
+const updateUI = { state: null, modal: null };
+const UPDATE_SHOWN = ['available', 'downloading', 'downloaded'];
+
+function wireUpdates() {
+  api('update:check').then(applyUpdateState).catch(() => {});
+  window.albuman.on('update:state', applyUpdateState);
+  $('btn-update').onclick = () => openUpdateWindow();
+}
+
+function applyUpdateState(s) {
+  updateUI.state = s;
+  const btn = $('btn-update');
+  const show = UPDATE_SHOWN.includes(s.status);
+  btn.hidden = !show;
+  if (show) {
+    btn.textContent = `⬆ v${s.version || ''}`;
+    btn.classList.toggle('ready', s.status === 'downloaded');
+    btn.title = s.status === 'downloaded'
+      ? `Update to v${s.version} downloaded — click for details`
+      : s.status === 'downloading'
+        ? `Downloading v${s.version} (${Math.round(s.percent || 0)}%)…`
+        : `Update v${s.version} available — click for details`;
+  }
+  // live-refresh the open update window (progress, buttons)
+  if (updateUI.modal && updateUI.modal.isConnected) renderUpdateStatus();
+}
+
+function renderUpdateStatus() {
+  const s = updateUI.state;
+  const m = updateUI.modal;
+  if (!s || !m) return;
+  const st = m.querySelector('#u-status');
+  const now = m.querySelector('#u-now');
+  if (st) st.textContent = s.status === 'downloaded'
+    ? 'Downloaded and verified — ready to install.'
+    : s.status === 'downloading'
+      ? `Downloading… ${Math.round(s.percent || 0)}%`
+      : s.status === 'error' ? `Update check failed: ${s.error || 'unknown error'}` : '';
+  if (now) {
+    now.disabled = s.status !== 'downloaded';
+    now.title = s.status === 'downloaded' ? 'Quit and install now' : 'still downloading…';
+  }
+}
+
+async function openUpdateWindow() {
+  const s = updateUI.state;
+  if (!s || !s.version) return;
+  const m = modal(`<h3>Update to v${esc(s.version)}</h3>
+    <div class="muted" id="u-range">running v${esc(s.current || '?')} → v${esc(s.version)}</div>
+    <div id="u-status"></div>
+    <h4 class="s-head">Changes since v${esc(s.current || '')}</h4>
+    <ul id="u-commits"><li class="muted">Loading changes…</li></ul>
+    <div class="row">
+      <button id="u-now" class="btn primary">Install and restart</button>
+      <button id="u-later" class="btn">Install on exit</button>
+      <button id="u-cancel" class="btn ghost">Cancel</button>
+    </div>`);
+  updateUI.modal = m;
+  renderUpdateStatus();
+  m.querySelector('#u-later').onclick = async () => {
+    try { await api('update:install', 'onQuit'); } catch {}
+    closeModal();
+    status(`Update v${s.version} will be installed when you quit Albuman.`);
+  };
+  m.querySelector('#u-cancel').onclick = async () => {
+    try { await api('update:install', 'cancel'); } catch {}
+    closeModal();
+    status('Update skipped — you can install it later from the ⬆ button.');
+  };
+  m.querySelector('#u-now').onclick = async () => {
+    try { await api('update:install', 'now'); } catch (e) { status(`Could not install: ${String((e && e.message) || e)}`); }
+  };
+  // Commit list between the running and the new version, via the GitHub
+  // compare API (main process; the renderer's CSP blocks external fetches).
+  const list = m.querySelector('#u-commits');
+  try {
+    const r = await api('update:commits');
+    list.innerHTML = r.commits.length
+      ? r.commits.map((c) => `<li>${esc(c.message)}<span class="u-meta">${esc(c.sha)} · ${esc(c.author)} · ${esc((c.date || '').slice(0, 10))}</span></li>`).join('')
+      : '<li class="muted">No commits between the two tags.</li>';
+  } catch (e) {
+    const url = `https://github.com/${'Seraph353'}/${'AlbumanElectron'}/releases`;
+    list.innerHTML = `<li>Change list unavailable: ${esc(String((e && e.message) || e))}
+      <span class="u-meta">You can read the release notes online instead — <a href="#" id="u-open-releases">open the releases page</a>.</span></li>`;
+    list.querySelector('#u-open-releases').onclick = (ev) => {
+      ev.preventDefault();
+      api('shell:openExternal', url).catch(() => {});
+    };
+  }
 }
 
 // ---------- FLAC check state ----------

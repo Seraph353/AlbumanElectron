@@ -4,6 +4,7 @@ const path = require('path');
 const fs = require('fs');
 
 const util = require('./src/backend/util');
+const updates = require('./src/updates');
 
 // Software-rendering fallback for Mesa/radv systems where Electron's GPU
 // process exits (viz_main_impl / shared_image errors). Must run before
@@ -56,6 +57,10 @@ function createWindow() {
 app.whenReady().then(() => {
   util.setupLogging();
   createWindow();
+  // Startup update check — packaged builds only; a short delay keeps it
+  // out of the way of the first library paint. State lands on the
+  // renderer via the update:state event stream (pushUpdater).
+  setTimeout(startUpdateCheck, 3000);
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
@@ -346,3 +351,82 @@ handle('fs:readImageB64', async (p) => {
   if (!mime) throw new Error('not an image');
   return { b64: buf.toString('base64'), mime };
 });
+
+// ---- auto-update (electron-updater) ----
+// The app checks GitHub Releases at startup (packaged builds only — the
+// dev tree has no app-update.yml) and downloads in the background, but
+// nothing is ever installed without an explicit user choice in the
+// renderer's update window: "Install and restart", "Install on exit" or
+// Cancel. "Install on exit" flips autoInstallOnAppQuit (default false);
+// Cancel keeps it off so a dismissed update never self-applies.
+const { autoUpdater } = require('electron-updater');
+const updater = {
+  status: 'idle', current: null, version: null, percent: null,
+  error: null, installOnQuit: false, commits: null,
+};
+function updaterSnapshot() {
+  const { status, current, version, percent, error, installOnQuit } = updater;
+  return { status, current, version, percent, error, installOnQuit };
+}
+function pushUpdater() {
+  if (mainWindow) mainWindow.webContents.send('update:state', updaterSnapshot());
+}
+function updateStatus(status, extra = {}) {
+  updater.status = status;
+  Object.assign(updater, extra);
+  util.log('Albuman.Updater', 'info', `${status}${extra.version ? ' → ' + extra.version : ''}`);
+  pushUpdater();
+}
+autoUpdater.autoDownload = true;
+autoUpdater.autoInstallOnAppQuit = false;
+autoUpdater.on('checking-for-update', () => updateStatus('checking'));
+autoUpdater.on('update-not-available', () => updateStatus('not-available'));
+autoUpdater.on('update-available', (i) => {
+  updater.commits = null; // cache is per-version
+  updateStatus('available', { version: (i && i.version) || null, percent: null, error: null });
+});
+autoUpdater.on('download-progress', (p) => updateStatus('downloading', { percent: p && p.percent }));
+autoUpdater.on('update-downloaded', () => updateStatus('downloaded', { percent: 100 }));
+autoUpdater.on('error', (e) => updateStatus('error', { error: String((e && e.message) || e) }));
+
+function startUpdateCheck() {
+  updater.current = app.getVersion();
+  if (!app.isPackaged || process.argv.includes('--dev')) {
+    updateStatus('disabled');
+    return updaterSnapshot();
+  }
+  if (updater.status === 'checking') return updaterSnapshot();
+  autoUpdater.checkForUpdates().catch((e) => updateStatus('error', { error: String((e && e.message) || e) }));
+  return updaterSnapshot();
+}
+// No trust rule: none of these channels takes a path; the updater picks
+// its own download location and verifies the payload's sha512 itself.
+handle('update:check', () => startUpdateCheck());
+handle('update:commits', async () => {
+  if (!updater.version) throw new Error('no update available');
+  if (!updater.commits) {
+    updater.commits = await updates.fetchCompare(updates.OWNER, updates.REPO, app.getVersion(), updater.version);
+  }
+  return { current: app.getVersion(), version: updater.version, commits: updater.commits };
+});
+handle('update:install', (mode) => {
+  if (mode === 'now') {
+    if (updater.status !== 'downloaded') throw new Error('the update is not downloaded yet');
+    autoUpdater.quitAndInstall();
+    return true;
+  }
+  if (mode === 'onQuit') {
+    autoUpdater.autoInstallOnAppQuit = true;
+    updater.installOnQuit = true;
+    pushUpdater();
+    return true;
+  }
+  if (mode === 'cancel') {
+    autoUpdater.autoInstallOnAppQuit = false;
+    updater.installOnQuit = false;
+    pushUpdater();
+    return true;
+  }
+  throw new Error('unknown mode');
+});
+

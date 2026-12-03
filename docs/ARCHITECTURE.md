@@ -42,9 +42,11 @@ renderer (sandboxed, untrusted)          main (broker)           backend worker
   pending-call map. The pool size comes from the `worker_threads` setting
   (default 1 = a single worker); each call goes to the least-loaded live
   worker so heavy actions overlap, and a crashed worker rejects only its
-  own pending calls (the next call respawns it). Only
+  own pending calls (the next call respawns it).   Only
   Electron-bound channels stay in main: dialogs, `shell:*`,
-  `fs:readImageB64`, `fs:deleteFile`, `settings:*`, `library:renameArtist`.
+  `fs:readImageB64`, `fs:deleteFile`, `settings:*`, `library:renameArtist`,
+  and the auto-updater (`update:*` — electron-updater itself is main-only;
+  it takes no paths from the renderer, so no trust rule).
 - **The renderer is untrusted.** `contextIsolation: true`,
   `nodeIntegration: false`, a CSP in `index.html`, navigation and popups
   denied, and a channel allowlist in `preload.js`.
@@ -94,6 +96,7 @@ All channels return the same envelope: `{ok: true, result}` or
 | `src/backend/remux.js` | 170 | Lossless remux planning/execution with MD5 verification |
 | `src/backend/changes.js` | 180 | Change-log drafting from filesystem snapshots |
 | `src/backend/mm.js` | 19 | Lazy ESM loader for music-metadata |
+| `src/updates.js` | 63 | Auto-updater helpers: release-tag normalization, GitHub compare fetch/parse for the update window's commit list (no Electron imports — unit-tested) |
 | `renderer/renderer.js` | 2426 | All UI (tabs, modals, tree, editors, detector training) |
 | `cli/flaccheck.js`, `cli/changes.js` | 126 | Standalone CLI over the same backend |
 
@@ -204,6 +207,17 @@ worth knowing:
   live state, and reopening repaints progress, tables, user labels and
   the drafted suggestion; the windows are state-driven, with buttons that
   disable and relabel while a run is active.
+- **Auto-update**: packaged builds check GitHub Releases 3s after startup
+  (electron-updater in main; dev trees report `disabled`); an available
+  version downloads in the background and lights the `⬆` notifier pill in
+  the topbar. The pill opens the update window: the commit list between
+  the running and the new release tag, fetched from the GitHub compare
+  API by `src/updates.js` (`update:commits`, cached per version), and
+  three user choices — **Install and restart** (`update:install 'now'`,
+  only once downloaded), **Install on exit** (flips
+  `autoInstallOnAppQuit`, default off), or **Cancel**. State streams to
+  the renderer on the `update:state` event channel; nothing installs
+  without one of the first two choices.
 
 ## Conventions
 

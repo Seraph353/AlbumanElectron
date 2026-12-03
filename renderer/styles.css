@@ -616,6 +616,23 @@ code { background: var(--bg-sunken); padding: 1px 6px; border-radius: 6px; }
 .modal textarea, .modal input[type="text"], .modal input:not([type]) { width: 100%; background: var(--bg-sunken); color: var(--fg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
 .modal select { background: var(--bg-sunken); color: var(--fg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
 
+/* ---- update notifier pill (topbar) ---- */
+.btn.update-pill { background: var(--accent-soft); border-color: var(--accent-line); color: var(--ok); font-weight: 700; }
+.btn.update-pill:hover { background: var(--accent-line); }
+/* pulsing ring once the update is fully downloaded and ready to install */
+.btn.update-pill.ready { animation: update-pulse 1.6s ease-in-out infinite; }
+@keyframes update-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 var(--accent-glow); }
+  60% { box-shadow: 0 0 0 6px transparent; }
+}
+@media (prefers-reduced-motion: reduce) { .btn.update-pill.ready { animation: none; box-shadow: 0 0 12px var(--accent-glow); } }
+/* update window: commit list between the running and the new version */
+#u-commits { list-style: none; margin: 6px 0; padding: 0; max-height: 260px; overflow: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-sunken-2); }
+#u-commits li { padding: 7px 10px; border-bottom: 1px solid var(--border); font-size: 12px; }
+#u-commits li:last-child { border-bottom: 0; }
+#u-commits .u-meta { display: block; color: var(--muted); font-size: 11px; }
+#u-status { min-height: 18px; font-size: 12px; color: var(--muted); }
+
 /* ---- settings modal: source manager (Q9) ---- */
 .s-head { margin: 18px 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); }
 .s-head:first-child { margin-top: 0; }

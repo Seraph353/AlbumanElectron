@@ -19,10 +19,11 @@ const channels = [
   'changes:draft', 'changes:append',
   'dialog:openFolder', 'dialog:openImage',
   'shell:open', 'shell:openExternal', 'fs:readImageB64', 'fs:deleteFile',
+  'update:check', 'update:commits', 'update:install',
 ];
 
 // main → renderer event channels (streamed updates, not request/reply)
-const eventChannels = ['flaccheck:progress', 'repair:progress', 'calibrate:progress'];
+const eventChannels = ['flaccheck:progress', 'repair:progress', 'calibrate:progress', 'update:state'];
 
 contextBridge.exposeInMainWorld('albuman', {
   invoke: (channel, ...args) => {

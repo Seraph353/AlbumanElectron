@@ -34,6 +34,12 @@ behavioural spec it implements is [BACKEND.md](docs/BACKEND.md).
   human labels (no hand-typed internal ids), custom LRCLib-compatible
   instances and image URL templates, choose mode, remux-backup option,
   worker-thread count (1–16; more threads run heavy actions in parallel).
+- **Auto-update** (packaged builds): checks GitHub Releases on startup,
+  downloads in the background and shows a small `⬆` pill in the topbar.
+  The pill opens the update window — the commit list between the running
+  and the new release tag — with three explicit choices: install and
+  restart, install on exit, or cancel. Nothing installs without the
+  user's pick.
 - **FLAC check & remux**: identify the real container/codec of a file,
   verify (`flac -t` / decoded MD5), detect lossy sources by spectral shape
   (`--deep`), and losslessly remux FLAC-in-MP4 etc. into native FLAC.
@@ -221,31 +227,36 @@ or publishes packages. To publish a release:
 ```sh
 npm version patch       # bumps package.json, commits, and tags vX.Y.Z
                         # (use minor / major for bigger jumps)
-npm run dist -- --publish never   # AppImage + deb + rpm into dist/
 git push origin master vX.Y.Z     # CI runs the tests; it builds nothing
-```
-
-Then attach the local packages to the tag on github.com: **Releases →
-Draft a new release → choose the tag → upload `dist/*.AppImage`,
-`dist/*.deb`, `dist/*.rpm` → Publish**. The repo home then shows the
-release in its Releases sidebar.
-
-To skip the web UI, give electron-builder a token with write access
-(fine-grained PAT, *Contents: read & write*) and let it publish the
-release and upload the packages in one step:
-
-```sh
 GH_TOKEN=<pat> npm run dist -- --publish always
 ```
+
+The final step builds all three packages **and publishes the GitHub
+Release** with them, including `dist/latest-linux.yml` — the manifest the
+app's auto-updater reads, so it is not optional. Give the token
+fine-grained write access (*Contents: read & write*).
+
+To publish through the web UI instead, run `npm run dist -- --publish
+never` and attach `dist/*.AppImage`, `dist/*.deb`, `dist/*.rpm` **and**
+`dist/latest-linux.yml` to a release for the tag (Releases → Draft a new
+release → choose the tag → upload → Publish). Without the manifest on the
+release, installed apps will never see the update.
+
+The auto-updater reads releases with the app's own identity — no token is
+shipped to users — so **the repository and its releases must stay
+public**; a private repo makes installed clients' update checks fail
+(they will show the notifier error, nothing worse). The update window's
+change list is fetched from the public GitHub compare API between the two
+`v*` tags, which is why the release tags matter.
 
 Notes: on Fedora, deb/rpm need `sudo dnf install libxcrypt-compat`
 first (see the note above); moving an already-pushed tag requires
 `git push --force origin vX.Y.Z`.
 
-CI (`.github/workflows/build.yml`) runs the tests and builds all three
-artifacts on every push; pushing a `v*` tag publishes a GitHub Release with
-them. The icon at `build/icon.png` is a placeholder — replace when
-convenient. (The license field is set per the owner's choice.)
+CI (`.github/workflows/build.yml`) runs the commit-message lint and the
+tests on every push and tag; it builds nothing. The icon at
+`build/icon.png` is a placeholder — replace when convenient. (The license
+field is set per the owner's choice.)
 
 ## Documentation
 
