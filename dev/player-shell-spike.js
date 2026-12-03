@@ -416,6 +416,15 @@ app.whenReady().then(async () => {
 
   // -- clickable credits on the collapsed bar --
   await run(`pshow('home');`);
+  await run(`playerEngine.play(state.artists[0].albums[0].tracks.map(t => ({ path: t.path, title: t.title, artist: t.artist, album: t.album, duration: t.duration })), 0);`);
+  await new Promise(r => setTimeout(r, 500));
+  const barArt = await run(`({
+    hasSrc: !!document.getElementById('p-np-art').src,
+    artShown: !document.getElementById('p-np-art').hidden,
+    phHidden: document.getElementById('p-np-artph').hidden,
+  })`);
+  check('bar art loads from the album (placeholder yields)', barArt.hasSrc && barArt.artShown && barArt.phHidden,
+    `src=${barArt.hasSrc} art=${barArt.artShown} ph=${barArt.phHidden}`);
   await run(`[...document.querySelectorAll('#p-np-sub .np-link')][0].click();`); // artist
   await new Promise(r => setTimeout(r, 250));
   const credArtist = await run(`document.getElementById('pview-artist').classList.contains('active')`);

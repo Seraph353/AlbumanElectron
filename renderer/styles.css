@@ -782,8 +782,16 @@ body[data-mode="player"] #app { display: none; }
   border-top: 1px solid var(--border); background: var(--bg-deep);
 }
 #p-np[hidden] { display: none; }
-.p-np-artbtn { background: none; border: none; padding: 0; cursor: pointer; }
-#p-np-art { width: 46px; height: 46px; object-fit: cover; border-radius: 7px; background: var(--cover-grad); }
+.p-np-artbtn {
+  background: var(--cover-grad); border: none; padding: 0; cursor: pointer;
+  border-radius: 7px; display: flex; align-items: center; justify-content: center;
+  overflow: hidden;
+}
+#p-np-art { width: 46px; height: 46px; object-fit: cover; border-radius: 7px; display: block; }
+.p-np-artph {
+  width: 46px; height: 46px; display: flex; align-items: center; justify-content: center;
+  color: var(--muted); font-size: 20px; background: var(--cover-grad); border-radius: 7px;
+}
 .p-np-meta { width: 180px; min-width: 120px; }
 .p-np-title { font-size: 13px; font-weight: 600; }
 .p-np-sub { font-size: 11px; }

@@ -440,8 +440,7 @@ function openTrackPage(t, target) {
   if (pFullOpen) closeFull();
   if (target === 'artist') pOpenArtist(hit.artist);
   else pOpenAlbum(hit);
-}
-function queueRowHandlers() {
+}function queueRowHandlers() {
   return {
     onJump: (itemIdx) => playerEngine.jumpToItem(itemIdx),
     onRemove: (itemIdx) => playerEngine.removeQueueItem(itemIdx),
@@ -609,6 +608,23 @@ function renderFullQueue(queue) {
 // collapsed, main pane when fullscreen). Rebuilt only when the track
 // changes — the timeupdate events fire 4×/s and would churn hover states.
 let pSubTrack = null;
+// Player-bar thumbnail: album art when the track's album has one, a ♪
+// placeholder square otherwise — the empty-box look came from the img
+// never being wired. Reloads per track change (race-guarded).
+function paintBarArt(t) {
+  const img = $p('p-np-art'), ph = $p('p-np-artph');
+  img.hidden = true;
+  img.removeAttribute('src');
+  ph.hidden = false; // the placeholder shows until art lands
+  if (!t) return;
+  const want = t.path;
+  const hit = findTrackByPath(t.path);
+  cardArt(img, hit ? hit.album.art_file : null).then(() => {
+    const cur = playerEngine.snapshot().current;
+    if (cur && cur.path === want && img.src && !img.hidden) ph.hidden = true;
+    else ph.hidden = false;
+  });
+}
 function paintCredits(el, t, force = false) {
   const path = t ? t.path : null;
   if (!force && path === pSubTrack) return;
@@ -905,6 +921,8 @@ function wirePlayerUI() {
       }
       if (ev === 'time') syncFullLyrics(s.position);
     }
+    // bar art reloads once per track change, not per event
+    if (ev === 'track') paintBarArt(t);
     // queue panel (stamp guard: rebuild only when the queue actually changed)
     const stamp = `${s.queue.items.length}:${s.queue.pos}:${s.queue.shuffle}:${s.queue.repeat}:${s.queue.seed}`;
     if ((!$p('p-queue').hidden || ev === 'queue') && stamp !== pQueueStamp) {
