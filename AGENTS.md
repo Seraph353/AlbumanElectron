@@ -113,5 +113,7 @@ This format is enforced mechanically, not just by this document:
 [hooks/commit-msg](hooks/commit-msg) validates every commit (activated
 by `npm install` via the `prepare` script setting `core.hooksPath`), and
 the CI `lint-commits` job runs the same script over each pushed range —
-bypassing the hook with `--no-verify` will still fail the build. Merge
-commits, reverts and plain release-tag subjects ("2.0.0") are exempt.
+bypassing the hook with `--no-verify` will still fail the build. Tag
+pushes are skipped (their commits were already linted when pushed to
+master). Merge commits, reverts and plain release-tag subjects
+("2.0.0") are exempt.
