@@ -305,7 +305,7 @@ worth knowing:
 npm test        # node --test test/*.test.js
 ```
 
-50 tests, stdlib `node:test` only. Layout:
+187 tests, stdlib `node:test` only. Layout:
 
 | File | Covers |
 |---|---|
@@ -317,6 +317,24 @@ npm test        # node --test test/*.test.js
 | `test/incremental.test.js` | Single-decode spectrogram, incremental rescan reuse, new-file pickup |
 | `test/flaccheck-spectral.test.js` | Spectral heuristic maths: wall sign, notch gate, window matching, album-context corroboration |
 | `test/calibrate.test.js` | Threshold search (pure), profile persistence + shipped-defaults fallback, synthetic end-to-end calibration, guess & correct labeling |
+| `test/followups.test.js` | B10 `lrcPathFor`, B11 `mergeSettings`, sources catalog, MB release mapping |
+| `test/remux.test.js` | Remux plan/run/verify, adopt/discard (ffmpeg-gated) |
+| `test/updates.test.js` | Auto-update helpers (offline): tag normalisation, compare fetch/parse |
+| `test/commit-msg.test.js` | Commit-message hook rules |
+| `test/flaccache.test.js` | FLAC check cache hits, save/prune/reset |
+| `test/paths.test.js` | C13 filename sanitizers, unique names, year parsing |
+| `test/lyrics-roundtrip.test.js` | C07 embedded→sidecar export, overwrite/downgrade refusals, drift check |
+| `test/http.test.js` | C10 rate limiting, Retry-After retry, persistent lookup cache (stubbed fetch) |
+| `test/jobs.test.js` | C11 job runner unit + worker-bridge progress/cancel |
+| `test/rename.test.js` | C01 plan/collision/apply/undo |
+| `test/backup-browser.test.js` | C03 session browse statuses + per-track restore |
+| `test/multidisc.test.js` | C04/B12 disc inference, cache v5 round-trip |
+| `test/issues.test.js` | C05 issue derivation, persistence, fix-dropout |
+| `test/export.test.js` | C21 CSV/TXT builders, BOM, quoting, scope |
+| `test/lyrics-hardening.test.js` | C06 LRC headers, offset compensation, karaoke filtering |
+| `test/coverfix.test.js` | C08 embed verdicts, scan, ffmpeg-gated fix |
+| `test/mb-candidates.test.js` | C09 candidate summaries, accepted-mapping store |
+| `test/duplicates.test.js` | C02 grouping keys, quality ranking, completeness |
 
 Isolation: every file that touches config redirects `XDG_CONFIG_HOME` into a
 temp dir before requiring the backend, so cache/backup/log writes never

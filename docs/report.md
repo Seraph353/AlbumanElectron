@@ -83,15 +83,15 @@ Positives worth keeping: no secrets in the tree (Last.fm key comes from `LASTFM_
 
 Roughly in value order; all fit the existing "folder-based library, tags/art/lyrics, honesty checker" identity:
 
-1. **MusicBrainz album metadata fetch** — the art chain already searches MusicBrainz; reuse the release search to pull full album metadata (tracklist, dates, MBIDs) and offer it as a tag-fill plan in the existing diff/confirm flow.
-2. **File renaming from tags** — the inverse of `parseTitleFromFilename`: batch-rename tracks to `NN - Title.ext` with a preview, backed by the existing backup mechanism.
-3. **Duplicate detection** — `flaccheck` already computes decoded MD5s; surface "same audio appears in N albums" across the library.
-4. **Watch mode** — auto-rescan on filesystem events instead of the manual Rescan button (also mitigates Q3).
-5. **Backup/undo browser** — backups already exist (`~/.config/albuman/backups`); give them a first-class UI: per-session diff view, per-track restore (fixing B2 along the way).
-6. **Library health dashboard** — the scan already computes per-album missing-lyrics/missing-tags counts; add a home view listing "albums missing albumartist", "untagged files", "art missing", sortable/filterable.
-7. **Embedded lyrics round-trip** — implement "Copy tags → .lrc" (Q10) and a sync-quality check (offset drift detection between SYLT/LRC and duration).
+1. **MusicBrainz album metadata fetch** — done (§7): extended into a ranked candidate review with remembered choices (C09).
+2. **File renaming from tags** — done (C01, §7): template-based with preview, collision handling and per-batch undo.
+3. **Duplicate detection** — done (C02, §7): read-only report, moves deliberately deferred.
+4. **Watch mode** — still open (§8 item 1); the riskiest remaining item.
+5. **Backup/undo browser** — done (C03, §7): per-session per-track diff and restore.
+6. **Library health dashboard** — done (C05, §7): persistent per-root issue lists on the Home tab.
+7. **Embedded lyrics round-trip** — done (C07, §7): tags→.lrc export + sync-drift check.
 8. **ReplayGain/loudness analysis** — ffmpeg `loudnorm`/`replaygain` filters are already a dependency; compute and offer to store `REPLAYGAIN_*` tags.
-9. **Multi-disc awareness** — detect `CD1/CD2` subfolders, auto-fill `discnumber`, keep per-disc track numbering (relates to B12).
+9. **Multi-disc awareness** — done (C04/B12, §7): `CD1`/`Disc 2` inference, per-disc numbering, cache v5.
 10. **Custom sources UI** — done (see §7): the Settings window is now a source manager; this item is kept for history.
 11. **Drag-and-drop art** — drop an image onto an album card to set its cover (the `art:writeFile` IPC already supports it).
 12. **Playlist export** — M3U8 export per album/artist/selection.
@@ -132,36 +132,36 @@ Roughly in value order; all fit the existing "folder-based library, tags/art/lyr
 - **Added (this pass, 2026-12-03, owner request)**: UI themes. All hardcoded palette colours in [renderer/styles.css](../renderer/styles.css) moved into CSS custom properties, with four palettes selected by `[data-theme]` on `<html>`: **Dark** (the previous look, unchanged as default), **Light**, and **Paper** / **Paper dark** ported from the moodalike project's palette (cream paper, ink text, burnt-orange accent with teal secondary, radial-gradient body background, serif headings via local serif fallbacks — moodalike's Fraunces/Space Grotesk webfonts would need a CSP `font-src` relaxation, deliberately not done). The theme is a plain `theme` settings key committed through `settings:merge` (Appearance section in Settings, live preview on change, Cancel reverts to the saved value, Save persists and it is re-applied at startup). No backend, IPC or trust-boundary change.
 - **Added (this pass, 2026-12-03, owner request)**: in-app auto-update via [electron-updater](https://www.electron.build/auto-update), replacing the dnf-repo plan for packaged installs. Packaged builds check GitHub Releases 3s after startup (a `publish: {provider: github}` block in the build config makes electron-builder bake the feed and generate `latest-linux.yml`; the manifest on each release is **not optional** — installed clients cannot see a release without it). An available version downloads in the background and lights a small `⬆` notifier pill in the topbar; the pill opens the update window showing the commit list between the running and the new `v*` tag — fetched from the public GitHub compare API by the new Electron-free [src/updates.js](../src/updates.js) (`update:commits`, cached per version, live smoke-tested against the real repo: 10 commits v1.0.0→v2.0.0) — with three explicit choices: **Install and restart** (`quitAndInstall`, enabled only once the download finished), **Install on exit** (flips `autoInstallOnAppQuit`, default off) or **Cancel** (keeps it off, so a dismissed update never self-applies; the pill stays for later). Nothing installs without one of the first two picks. New main-process channels `update:check`/`update:commits`/`update:install` (no trust rule — no paths) and the `update:state` event stream; the renderer only reflects state (CSP blocks external fetches, so the changelog fetch lives in main). Dev trees report `disabled`. Because the updater reads releases anonymously, the repo and its releases must stay public — README's Releasing section documents that plus the manifest requirement. Covered by five new offline tests in [test/updates.test.js](../test/updates.test.js); 103/103 tests pass and `npm audit` is unchanged (the 8 pre-existing upstream electron-builder advisories are identical before/after).
 - **Fixed (this pass, 2026-12-03)**: the CI `lint-commits` job failed on every tag push — a tag event has no `before` SHA, so the workflow's fallback linted the *entire* history and the pre-convention commits (everything before `2.0.0`, published before the hook existed) failed it. Tag pushes are now skipped (`if: github.ref_type != 'tag'` in [build.yml](../.github/workflows/build.yml)) — their commits were already linted when pushed to master — and the brand-new-branch fallback lints `origin/master..HEAD` instead of the whole history. Verified locally: the master-push range (`9f17dfd..HEAD`) passes, the fallback passes, and the old whole-history range reproduces the exact CI failure list (by design it is no longer run). AGENTS.md notes the tag-push exemption.
+- **Added (this pass, 2026-12-03, owner-approved)**: the Tier A cross-project feature set from [CROSS_PROJECT_IDEAS.md](CROSS_PROJECT_IDEAS.md) §9, implemented as fifteen commits. **Foundations**: C13 shared filename sanitizers (`src/backend/paths.js`); C10 shared HTTP wrapper (`src/backend/http.js`: per-host rate limit with the documented 1 req/s MusicBrainz politeness, `Retry-After` retry, 24 h persistent lookup cache + Settings reset, rewired into art/lyrics/mb); C11 generic long-job runner (`src/backend/jobs.js`: token cancel broadcast, ETA, stop-after-current-item; unknown progress channels stream on the new `job:progress` event). **Features**: C15 embedded picture-type editor (named ID3 types per picture); C07 embedded↔sidecar lyrics round-trip (tags→.lrc export with overwrite confirmation, synced-sidecar downgrade refusal, Q10 sync-drift flag); C01 tag→filename rename with template preview, collision-safe unique names and a validated per-batch undo (`rename_log.json`); C03 backup/undo browser (per-session per-track identical/differs/missing diff, per-track restore over the existing trust-checked channel); C04/B12 multi-disc inference (`CD1`/`Disc 2` subfolders → inferred `disc`, per-disc numbering, **CACHE_VERSION 5**); C05 persistent per-root issue lists (missing/unsynced `.lrc`, incomplete tags, missing art) with a Home-tab health view; C21 CSV/TXT exports via a new save-dialog-only write channel; C06 LRCLib hardening (`[offset:…]` compensation, karaoke/cover filtering, scored search); C08 embedded-cover health scan/fix (≤800 px JPEG front-cover re-embed through the backup tail); C14 selection-aware bulk queue (per-row action/source/skip/retry replacing the global-only Bulk modal); C09 MusicBrainz candidate review (ranked candidates, remembered `artist|album` choices in `mb_mappings.json`); C02 duplicates/completeness planner (**report-only**: FLAC STREAMINFO MD5 from the check cache + MB track ids, quality-ranked groups, gappy-album classification — no moves). Tier B/C and C12 (root watcher) were reviewed and declined/deferred per the owner's decision; C12 remains §8 item 2. Network paths were live-smoke-tested against real MusicBrainz and LRCLIB APIs through the new wrapper; `npm audit fix` (lockfile-only, no breaking change) dropped a newly published critical in the electron-builder dev chain — the 7 remaining advisories are all dev-chain (tar/minimatch), runtime unaffected. 187/187 tests pass (up from 103). The full per-commit breakdown is in CROSS_PROJECT_IDEAS.md §9.
 
 ## 8. For the next agent (updated 2026-11-26)
 
-State of the tree at this writing: all findings from §1–§4 that mattered are
-fixed (B1–B11, S1–S9, Q1–Q3, Q8, A1–A6 plus the later spectral wall-sign fix);
-the §5.1 MusicBrainz album-metadata fetch is implemented; the FLAC Check
-window has since gained a background-run/progress/annotated-spectrogram
-overhaul with collapsible artist/album results, MP4-FLAC probing fixes
-(§7 above), the verify-then-adopt remux review flow (§7 above), the
-Settings source manager (Q9, §7 above) and the detector-training menu
-overhaul (§7 above);
-**98/98 tests pass**; `npm audit` shows 6 moderate advisories in the
-`electron-builder` **dev** chain (newly published `minimatch`
-GHSA-g3hv-75wg-m249 against the existing lockfile; the only offered fix
-is the breaking `electron-builder@25.1.0` downgrade, deliberately not
-taken — runtime dependencies are unaffected); the corpus harness
-(`node dev/spectral-validation/verify.js`) is green. What remains, in
-suggested order:
+State of the tree at this writing (2026-12-03): all findings from §1–§4 that
+mattered are fixed (B1–B11, S1–S9, Q1–Q3, Q8, A1–A6 plus the later spectral
+wall-sign fix); §5.1 (MB album fetch) and §5.9/B12 (multi-disc) are
+implemented; the Tier A cross-project feature set (C01–C09, C13–C15, C21)
+is implemented — see §7 above and [CROSS_PROJECT_IDEAS.md](CROSS_PROJECT_IDEAS.md) §9;
+the FLAC Check window has the background-run/progress/annotated-spectrogram
+overhaul, the verify-then-adopt remux review flow, the Settings source
+manager (Q9) and the detector-training menu overhaul;
+**187/187 tests pass**; `npm audit` shows 7 advisories (6 moderate + 1
+high) all in the `electron-builder` **dev** chain (`tar`/`minimatch`,
+newly published upstream against the existing lockfile; the breaking
+`electron-builder@25.1.0` downgrade remains deliberately not taken —
+a lockfile-only `npm audit fix` did clear a critical `cross-spawn`
+advisory in the same pass; runtime dependencies are unaffected); the
+corpus harness (`node dev/spectral-validation/verify.js`) is green.
+What remains, in suggested order:
 
-1. **B12 — multi-disc awareness** (feature-sized, §5.9): `CD1/CD2` folders
-   are still scanned flat with no `discnumber` inference. Note the
-   MusicBrainz fill already writes `discnumber` (and per-disc track
-   numbers) when the matched release has multiple media, but the scanner
-   itself still flattens the folders.
-2. **Feature work from §5** beyond the MB fetch: file renaming from tags
-   (§5.2), duplicate detection (§5.3), watch mode (§5.4), the backup/undo
-   browser (§5.5), etc. A read-only survey of how the sibling projects
-   implement these (and other candidates) is in
-   [CROSS_PROJECT_IDEAS.md](CROSS_PROJECT_IDEAS.md) — draft, awaiting owner
-   prioritisation, not scheduled work.
+1. **Watch mode (§5.4 / C12)**: auto-rescan on filesystem events. The
+   only remaining Tier A candidate — deferred in this pass because
+   refresh storms against the app's own writes (art/lyrics/sidecar
+   saves, renames) make it the riskiest item; debounce + ignore
+   self-writes must be designed first.
+2. **C02 moves (deliberately deferred)**: the duplicates report is
+   intentionally read-only; file *moves* would need a reversible
+   move-backup mechanism (current backups copy files, they do not
+   record moves) — only on explicit owner request.
 3. **Corpus growth**: `context/` holds one album (acloudyskye). More albums
    — dark masters, dynamic material, other MP3 encoders — would strengthen
    the spectral validation; the corpus's own `CONTEXT.md` instructs asking

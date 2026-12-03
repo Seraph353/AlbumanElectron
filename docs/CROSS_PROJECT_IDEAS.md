@@ -1,7 +1,7 @@
 # Cross-project feature report (draft)
 
 **Date:** 2026-11-29
-**Status:** draft for review — no code was changed, nothing here is scheduled or committed.
+**Status:** Tier A adopted and implemented 2026-12-03 (owner-approved) — see §9 for the implementation record; §1–§8 remain as the original survey. Not scheduled: Tier B/C, C12.
 **Scope:** every reusable idea found in the sibling projects under the git workspace that could plausibly be added to AlbumanElectron. This is a catalogue, not a promise to implement it.
 
 All paths below are **workspace-relative**: `AlbumanElectron/...` is this app, `LyricMan/...`, `MusicMan/...` etc. are sibling projects. Function names are given so each claim can be checked in source. Effort: **S** ≤ half a day, **M** a few days, **L** a week or more for one contributor. "Partial" means AlbumanElectron has an adjacent primitive, not the complete feature.
@@ -272,3 +272,63 @@ From `AlbumanElectron/AGENTS.md` and `docs/ARCHITECTURE.md`:
 3. Should the 22-field tag vocabulary gain `mood` (custom `TXXX`) for C16, or should enrichment stay limited to `genre`/`bpm`?
 4. Are external services (scrobble proxy, Last.fm→YouTube jobs, Whisper models) wanted at all, or should C17/C23–C27 be deleted from this report?
 5. For C25, is generated-lyric accuracy good enough to be useful, and is there a preferred local transcription stack?
+
+## 9. Implementation record (2026-12-03, owner-approved)
+
+The owner approved: **all of Tier A** (C01–C09, C11–C15), C02 as
+**report-only**, C21 after C05, and **skipping Tier B/C entirely with C12
+(root watcher) deferred**. Fifteen feature commits plus one lockfile-only
+audit fix; one commit per candidate, message format per AGENTS.md.
+`npm test` was green after every commit; the final count is **187/187**
+(up from 103 at the start of the run).
+
+### Foundations (no UI)
+
+| ID | Commit | What landed |
+|---|---|---|
+| C13 | `a93c2a4` | `src/backend/paths.js`: `sanitizeFilename` (Windows-invalid/control chars, trailing dot/space, reserved device names incl. `LPT1.txt`-style stems), `coerceInt`, `parseYear`, `ensureMaxLength`, `uniqueName` (injectable exists check), `normcase` |
+| C15 | `bfac663` | Artwork Type dialog rewritten: every embedded picture of the selected tracks with the 22 named ID3 types, per-picture dropdowns, only changed pictures written |
+| C07 | `ff6c525` | `lyrics.js`: `maxLrcTimestampMs`/`overrunMs` (drift = stamps >5s past audio end), `embeddedLyricsInfo`, `planEmbeddedExport`, `exportEmbeddedToLrc`; sidecar path always via `lrcPathFor` (B10); refuses identical writes, requires overwrite confirmation, never downgrades a synced sidecar to plain. Channels `lyrics:embeddedInfo/planExport/exportFromTags` |
+| C10 | `28b1f68` | `src/backend/http.js`: default UA, timeouts, per-host rate limiting (musicbrainz.org 1 req/s — mb.js's manual sleep removed), 429/503 retry honouring `Retry-After` (capped 30s), persistent `http_cache.json` (24 h TTL, 1000 entries, oldest pruned); art/lyrics/mb rewired; `http:resetCache` + Settings button |
+| C11 | `5a842f6` | `src/backend/jobs.js`: token-registered jobs, `runItems` streams `{done,total,eta_ms}`, `checkCancelled` throws `.cancelled`, stop-after-current-item; control-message cancel broadcast (`jobs:cancel`) to all workers; generic `job:progress` event for channels outside `PROGRESS_EVENTS` |
+
+### Core features
+
+| ID | Commit | What landed |
+|---|---|---|
+| C01 | `fe5ce16` | `src/backend/rename.js`: `planRenames` (template `{track} {title} {artist} {albumartist} {album} {year}`, default `NN - Title`, collisions via `uniqueName`), `applyRenames` (sequential, root-validated, re-verifies targets), per-batch undo sessions in `rename_log.json` (last 20) with tree-validated `undoRenames`. Channels `rename:plan/apply/sessions/undo`; apply/undo trust-check every from/to in main's prepare; undo re-loads sessions from disk so the renderer can only name a timestamp. Renderer: Rename from Tags… modal |
+| C03 | `59e5a06` | `tags.backupBrowse()`: sessions newest-first with per-file identical/differs/missing (size + sha1) and backup size/mtime; browser UI with per-track restore via the existing trust-checked `tags:restore` |
+| C04 | `f2eb074` | B12: `collectAlbumFiles` — `^(cd|disc)[\s._-]*(\d{1,2})$` subfolders are discs, files carry an inferred `disc` (null elsewhere), scan order disc→track, cache payload carries `disc`, **CACHE_VERSION 4→5**, `reloadTrackTags` re-derives, MB fill pairs on tag discnumber then inferred disc |
+| C05 | `002609a` | `src/backend/issues.js`: per-root issue lists (`missing_lrc`, `lrc_unsynced`, `incomplete_tags`, `untaggable`, `no_embedded_art`, `missing_album_art`, `missing_artist_art`) derived from the scan model, persisted as `issues-<sha1>.json`, recomputed on every load/fix; Home-tab health view with jump-to-album buttons; `issues:compute/get` (root must be the opened library; `trust.getLibraryRoot()` added) |
+| C21 | `43af92d` | `src/backend/export.js`: issuesCsv/issuesTxt/tracklistCsv/tracklistTxt (UTF-8 BOM + CRLF, quote-escaping); writes only through `export:write` (main-side, `isDialogPath` only) fed by the new `dialog:saveFile`; Export… modal on the issues card |
+| C06 | `89da856` | `lyrics.js`: `parseLrcHeaders`, `shiftLrc` (per-stamp rewrite, clamped ≥0), `normaliseSyncedLrc` applied to every fetched synced result (offset compensation, header dropped); `scoreLrclibCandidate` (synced-weighted, exact matches, duration ±2s, karaoke/cover/tribute/"made famous by" hard-skipped unless nothing else; remasters never flagged) |
+| C08 | `fb41390` | `src/backend/coverfix.js`: `scanEmbeds` verdicts (missing/oversized >1000px/unsupported/untaggable/unreadable, MP4 presence-only), `fixEmbeds` embeds folder art or re-encodes the existing embed as ≤800px JPEG front cover via ffmpeg, backups first; progress via C11; Check Embedded Covers… on the album art tab |
+| C14 | `27bd8bd` | Bulk Actions rewritten as a selection-aware queue (selected album/artist, else whole library): per-row action, per-item art source (`onlySource` filter added to `fetchAlbumArt`), skip/include, run/retry, live results; LRCLib-only bulk lyric auto-save preserved |
+| C09 | `18ed778` | `mb.searchReleases` (≤10 ranked candidates via mapReleaseSummary), `fetchReleaseById`, `mb_mappings.json` accepted-choice store (`rememberMapping`/`acceptedMapping`, lowercased artist|album keys); candidate review modal → existing fill view unchanged |
+| C02 | `5c99595` | `src/backend/duplicates.js`: report-only scan — same-audio groups from FLAC STREAMINFO MD5 served fresh-validated by `flaccache.cacheHit` (no re-probing) and MB track ids; weak hints (normalised title+artist, 2s duration bucket) across ≥2 albums; quality ranking (format tier → cached streaminfo → size, best copy marked); album completeness (continuous 1..N) + incomplete-tag counts. No moves, no writes |
+
+### Verification
+
+- Live smoke test through the new wrapper against real APIs: MB
+  `searchReleases('Radiohead', 'OK Computer')` → 5 candidates, score 100
+  top hit; `fetchReleaseById` → EMI / 33 tracks; LRCLib `Creep` → synced
+  `ok` via `lrclib`; second identical call served from `http_cache.json`.
+- `npm test` green after every commit (final **187/187**, up from 103);
+  `npm audit fix` (lockfile-only, non-breaking) cleared a newly published
+  `cross-spawn` critical in the electron-builder dev chain; the 7
+  remaining advisories are dev-chain `tar`/`minimatch`, runtime
+  unaffected.
+- One transient calibrate timing flake was observed twice in full-suite
+  runs and never in isolation — synthetic-corpus ffmpeg timing under
+  parallel load, unrelated to this work (no http/lyrics involvement).
+- Docs updated in the same commits: README (features/config),
+  ARCHITECTURE.md (module map, IPC trust table, cache v5, flows),
+  BACKEND.md (§3.2 discs, §4.5 note, §6 round-trip + hardening, §7
+  `only_source`), report.md §7/§8.
+
+### Not implemented (owner decision)
+
+- **C12** root watcher — deferred (§8 item 1 of report.md).
+- **Tier B (C16–C27)** and **Tier C (C28–C37)** — declined.
+- **C02 moves** — the report stays read-only; moves need a reversible
+  move-backup mechanism and explicit owner request.
