@@ -426,14 +426,29 @@ const queueAlbumLookup = (t) => {
   return hit ? hit.album.art_file : null;
 };
 function renderQueuePanel(queue) {
-  AlbumanQueueView.renderList($p('p-queue-list'), queue, queueAlbumLookup, {
-    onJump: (itemIdx) => playerEngine.jumpToItem(itemIdx),
-    onRemove: (itemIdx) => playerEngine.removeQueueItem(itemIdx),
-    onMove: (from, to) => playerEngine.moveQueueRow(from, to),
-  });
+  AlbumanQueueView.renderList($p('p-queue-list'), queue, queueAlbumLookup, queueRowHandlers());
   const badge = $p('p-queuecount');
   badge.hidden = !queue.items.length;
   badge.textContent = String(queue.items.length);
+}
+// shared right-click actions for every queue surface in this window:
+// navigate to the track's album/artist page (leaving fullscreen first)
+function openTrackPage(t, target) {
+  const hit = findTrackByPath(t.path);
+  if (!hit) return;
+  setMode('player');
+  if (pFullOpen) closeFull();
+  if (target === 'artist') pOpenArtist(hit.artist);
+  else pOpenAlbum(hit);
+}
+function queueRowHandlers() {
+  return {
+    onJump: (itemIdx) => playerEngine.jumpToItem(itemIdx),
+    onRemove: (itemIdx) => playerEngine.removeQueueItem(itemIdx),
+    onMove: (from, to) => playerEngine.moveQueueRow(from, to),
+    onOpenAlbum: (t) => openTrackPage(t, 'album'),
+    onOpenArtist: (t) => openTrackPage(t, 'artist'),
+  };
 }
 
 // ---- visualizer (fullscreen left pane; click the canvas to cycle) ----
@@ -569,7 +584,7 @@ function openFull() {
   const s = playerEngine.snapshot();
   if (s.current) {
     $p('p-full-title').textContent = s.current.title || '';
-    $p('p-full-sub').textContent = [s.current.artist, s.current.album].filter(Boolean).join(' · ');
+    paintCredits($p('p-full-sub'), s.current, true);
     const hit = findTrackByPath(s.current.path);
     if (hit) cardArt($p('p-full-art'), hit.album.art_file);
   }
@@ -586,14 +601,37 @@ function closeFull() {
 }
 function renderFullQueue(queue) {
   if (pRightTab !== 'queue') return;
-  AlbumanQueueView.renderList($p('p-full-queue'), queue, queueAlbumLookup, {
-    onJump: (itemIdx) => playerEngine.jumpToItem(itemIdx),
-    onRemove: (itemIdx) => playerEngine.removeQueueItem(itemIdx),
-    onMove: (from, to) => playerEngine.moveQueueRow(from, to),
-  });
+  AlbumanQueueView.renderList($p('p-full-queue'), queue, queueAlbumLookup, queueRowHandlers());
 }
 
 // ---- now-playing bar + fullscreen view ----
+// Paint the "artist · album" credit line with clickable links (bar when
+// collapsed, main pane when fullscreen). Rebuilt only when the track
+// changes — the timeupdate events fire 4×/s and would churn hover states.
+let pSubTrack = null;
+function paintCredits(el, t, force = false) {
+  const path = t ? t.path : null;
+  if (!force && path === pSubTrack) return;
+  pSubTrack = path;
+  el.innerHTML = '';
+  if (!t) { el.textContent = ''; return; }
+  const mk = (label, target) => {
+    const s = document.createElement('span');
+    s.className = 'np-link';
+    s.textContent = label;
+    s.title = target === 'artist' ? 'Open the artist page' : 'Open the album page';
+    s.onclick = (e) => {
+      e.stopPropagation();
+      openTrackPage(t, target);
+    };
+    return s;
+  };
+  let added = false;
+  if (t.artist) { el.appendChild(mk(t.artist, 'artist')); added = true; }
+  if (t.artist && t.album) { el.appendChild(document.createTextNode(' · ')); }
+  if (t.album) { el.appendChild(mk(t.album, 'album')); added = true; }
+  if (!added) el.textContent = '';
+}
 function updatePBarStatic() {
   // library root label on the nav
   $p('p-root-label').textContent = state.root || 'no library';
@@ -709,11 +747,11 @@ function wirePlayerUI() {
   };
   $p('p-queue-clear').onclick = () => playerEngine.stop();
   // fullscreen player: the art button and any click on the bar itself
-  // (excluding its controls) open the YTM-style fullscreen view
+  // (excluding its controls) toggle the YTM-style fullscreen view
   $p('p-np-expand').onclick = () => openFull();
   $p('p-np').onclick = (e) => {
     if (e.target.closest('button, input, .p-badge')) return;
-    openFull();
+    if (pFullOpen) closeFull(); else openFull();
   };
   $p('p-full-close').onclick = () => closeFull();
   $p('p-tab-queue').onclick = () => { pRightTab = 'queue'; paintRightTab(); renderFullQueue(playerEngine.snapshot().queue); };
@@ -820,6 +858,12 @@ function wirePlayerUI() {
       case 'jump': playerEngine.jumpToItem(c.item); break;
       case 'remove': playerEngine.removeQueueItem(c.item); break;
       case 'move': playerEngine.moveQueueRow(c.from, c.to); break;
+      case 'openTrack': {
+        // popout right-click → navigate the main window to that page
+        if (!c.path) break;
+        openTrackPage({ path: c.path }, c.target === 'artist' ? 'artist' : 'album');
+        break;
+      }
       case 'resync': {
         // the popout just (re)loaded — publish once, ignoring the throttle
         if (pPoppedOut) syncPopout(playerEngine.snapshot(), 'resync');
@@ -842,7 +886,7 @@ function wirePlayerUI() {
     // bar
     $p('p-np').hidden = !s.hasSession;
     $p('p-np-title').textContent = t ? (t.title || t.path.split('/').pop()) : '—';
-    $p('p-np-sub').textContent = t ? [t.artist, t.album].filter(Boolean).join(' · ') : '';
+    paintCredits($p('p-np-sub'), t);
     $p('p-pos').textContent = pbFmt(s.position);
     $p('p-dur').textContent = pbFmt(s.duration);
     if (!pSeeking) $p('p-seek').value = s.duration ? String(Math.round((s.position / s.duration) * 1000)) : '0';
@@ -853,7 +897,7 @@ function wirePlayerUI() {
     // reload once per track change, queue repaints on stamp change
     if (pFullOpen) {
       $p('p-full-title').textContent = $p('p-np-title').textContent;
-      $p('p-full-sub').textContent = $p('p-np-sub').textContent;
+      paintCredits($p('p-full-sub'), t);
       if (ev === 'track' && s.current) {
         const entry = findTrackByPath(s.current.path);
         if (entry) cardArt($p('p-full-art'), entry.album.art_file);

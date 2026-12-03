@@ -8,6 +8,7 @@
 
    AlbumanQueueView.renderList(ol, queue, {
      onJump(itemIdx), onRemove(itemIdx), onMove(fromPos, toPos),
+     onOpenAlbum(item), onOpenArtist(item),   // optional: right-click menu
    }) */
 
 const AlbumanQueueView = (() => {
@@ -71,6 +72,16 @@ const AlbumanQueueView = (() => {
 
       li.append(img, meta, del);
       li.onclick = () => handlers.onJump(itemIdx);
+      // right-click menu: open album / open artist / remove (per host)
+      li.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const items = [];
+        if (handlers.onOpenAlbum) items.push({ label: 'Open album', fn: () => handlers.onOpenAlbum(t) });
+        if (handlers.onOpenArtist) items.push({ label: 'Open artist', fn: () => handlers.onOpenArtist(t) });
+        if (handlers.onRemove) items.push({ label: 'Remove from queue', fn: () => handlers.onRemove(itemIdx) });
+        if (items.length) showQueueMenu(e.clientX, e.clientY, items);
+      });
 
       // drag & drop reorder (display positions)
       li.addEventListener('dragstart', (e) => {
@@ -106,6 +117,37 @@ const AlbumanQueueView = (() => {
     });
   }
 
+  // --- right-click context menu (drawer, fullscreen pane, popout) ---
+  // Built from the per-surface handlers: album/artist opening is wired by
+  // each host (the popout relays a command to the main window), removal
+  // is always available.
+  function closeQueueMenu() {
+    document.querySelectorAll('.qv-menu').forEach(m => m.remove());
+  }
+  function showQueueMenu(x, y, items) {
+    closeQueueMenu();
+    const menu = document.createElement('div');
+    menu.className = 'qv-menu';
+    for (const it of items) {
+      const b = document.createElement('button');
+      b.className = 'qv-menuitem';
+      b.textContent = it.label;
+      b.onclick = (e) => { e.stopPropagation(); closeQueueMenu(); it.fn(); };
+      menu.appendChild(b);
+    }
+    document.body.appendChild(menu);
+    const r = menu.getBoundingClientRect();
+    menu.style.left = `${Math.max(4, Math.min(x, window.innerWidth - r.width - 8))}px`;
+    menu.style.top = `${Math.max(4, Math.min(y, window.innerHeight - r.height - 8))}px`;
+    // dismiss on any click outside the menu (capture so removal cannot eat
+    // the menu item's own click) or on the next contextmenu elsewhere
+    const closer = (e) => { if (!menu.contains(e.target)) closeQueueMenu(); };
+    setTimeout(() => {
+      document.addEventListener('mousedown', closer, true);
+      document.addEventListener('contextmenu', closer, true);
+    }, 0);
+  }
+
   // "3:24" style formatting shared by every queue surface
   function fmtTime(s) {
     if (!Number.isFinite(s) || s < 0) s = 0;
@@ -115,5 +157,5 @@ const AlbumanQueueView = (() => {
     return h ? `${h}:${two(m % 60)}:${two(s % 60)}` : `${m}:${two(s % 60)}`;
   }
 
-  return { renderList, fmtTime };
+  return { renderList, fmtTime, showQueueMenu, closeQueueMenu };
 })();

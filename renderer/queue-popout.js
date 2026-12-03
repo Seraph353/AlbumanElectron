@@ -60,6 +60,9 @@ function paint(state) {
       onJump: (itemIdx) => cmd('jump', { item: itemIdx }),
       onRemove: (itemIdx) => cmd('remove', { item: itemIdx }),
       onMove: (from, to) => cmd('move', { from, to }),
+      // album/artist opening navigates the main window (relayed command)
+      onOpenAlbum: (item) => cmd('openTrack', { path: item.path, target: 'album' }),
+      onOpenArtist: (item) => cmd('openTrack', { path: item.path, target: 'artist' }),
     });
   }
 }

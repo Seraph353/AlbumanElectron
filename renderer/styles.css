@@ -876,6 +876,25 @@ body[data-pfull="1"] #p-full { display: flex; }
 .lyr-hint { color: var(--muted); font-size: 13px; margin-top: 24px; }
 body[data-pfull="1"] #p-queue { display: none; }
 
+/* queue right-click menu (drawer / fullscreen pane / popout) */
+.qv-menu {
+  position: fixed; z-index: 200; min-width: 160px;
+  display: flex; flex-direction: column; padding: 4px;
+  background: var(--card-2); border: 1px solid var(--border);
+  border-radius: 10px; box-shadow: 0 12px 32px rgba(0,0,0,.5);
+}
+.qv-menuitem {
+  background: transparent; border: none; color: var(--fg-dim);
+  text-align: left; padding: 7px 12px; border-radius: 7px;
+  cursor: pointer; font-size: 12px;
+}
+.qv-menuitem:hover { background: var(--row-hover); color: var(--fg); }
+
+/* clickable artist/album credits (player bar + fullscreen pane) */
+.np-link { cursor: pointer; }
+.np-link:hover { color: var(--fg); text-decoration: underline; }
+#p-full-sub .np-link { font-size: 14px; }
+
 /* ---- queue drawer rows (YTM-style: thumbnail, drag, ✕) ---- */
 #p-queue-list { display: flex; flex-direction: column; gap: 2px; }
 .qv-row {

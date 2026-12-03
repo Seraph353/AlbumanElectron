@@ -370,6 +370,99 @@ app.whenReady().then(async () => {
     before === 'bars' ? after.set === 'wave' : true, `${before} → ${after.set}`);
   await run(`document.getElementById('p-full-close').click();`);
 
+  // -- bar click toggles fullscreen back down --
+  await run(`document.getElementById('p-np').click();`);
+  await new Promise(r => setTimeout(r, 250));
+  const reOpen = await run(`document.body.dataset.pfull === '1'`);
+  check('bar click reopens fullscreen', reOpen === true);
+  await run(`document.getElementById('p-np').click();`);
+  await new Promise(r => setTimeout(r, 250));
+  const toggled = await run(`document.body.dataset.pfull === '1'`);
+  check('clicking the bar again brings fullscreen down', toggled === false);
+
+  // -- queue right-click menu (fullscreen right pane) --
+  await run(`document.getElementById('p-np').click();`);
+  await new Promise(r => setTimeout(r, 250));
+  await run(`document.querySelectorAll('#p-full-queue .qv-row')[0].dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 200, clientY: 200 }));`);
+  await new Promise(r => setTimeout(r, 150));
+  const menu = await run(`({
+    exists: !!document.querySelector('.qv-menu'),
+    items: [...document.querySelectorAll('.qv-menu .qv-menuitem')].map(b => b.textContent),
+  })`);
+  check('right-click on a queue row opens the context menu', menu.exists === true && menu.items.length === 3,
+    JSON.stringify(menu.items));
+  await run(`[...document.querySelectorAll('.qv-menu .qv-menuitem')][0].click();`); // Open album
+  await new Promise(r => setTimeout(r, 300));
+  const toAlbum = await run(`({
+    albumView: document.getElementById('pview-album').classList.contains('active'),
+    fullClosed: document.body.dataset.pfull === '1',
+  })`);
+  check('context "Open album" navigates and leaves fullscreen',
+    toAlbum.albumView === true && toAlbum.fullClosed === false);
+  await run(`document.getElementById('p-np').click();`);
+  await new Promise(r => setTimeout(r, 250));
+  await run(`document.querySelectorAll('#p-full-queue .qv-row')[0].dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 200, clientY: 200 }));`);
+  await run(`[...document.querySelectorAll('.qv-menu .qv-menuitem')][1].click();`); // Open artist
+  await new Promise(r => setTimeout(r, 300));
+  const toArtist = await run(`document.getElementById('pview-artist').classList.contains('active')`);
+  check('context "Open artist" navigates to the artist page', toArtist === true);
+  await run(`document.getElementById('p-np').click();`);
+  await new Promise(r => setTimeout(r, 250));
+  await run(`document.querySelectorAll('#p-full-queue .qv-row')[0].dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 200, clientY: 200 }));`);
+  await run(`[...document.querySelectorAll('.qv-menu .qv-menuitem')][2].click();`); // Remove from queue
+  await new Promise(r => setTimeout(r, 300));
+  const afterRemove = await run(`playerEngine.snapshot().queue.items.length`);
+  check('context "Remove from queue" removes the row', afterRemove === 2, `${afterRemove}`);
+
+  // -- clickable credits on the collapsed bar --
+  await run(`pshow('home');`);
+  await run(`[...document.querySelectorAll('#p-np-sub .np-link')][0].click();`); // artist
+  await new Promise(r => setTimeout(r, 250));
+  const credArtist = await run(`document.getElementById('pview-artist').classList.contains('active')`);
+  check('clicking the bar artist credit opens the artist page', credArtist === true);
+  await run(`pshow('home');`);
+  await run(`[...document.querySelectorAll('#p-np-sub .np-link')][1].click();`); // album
+  await new Promise(r => setTimeout(r, 250));
+  const credAlbum = await run(`document.getElementById('pview-album').classList.contains('active')`);
+  check('clicking the bar album credit opens the album page', credAlbum === true);
+
+  // -- clickable credits in the fullscreen main pane --
+  await run(`document.getElementById('p-np').click();`);
+  await new Promise(r => setTimeout(r, 250));
+  const fullCredCount = await run(`[...document.querySelectorAll('#p-full-sub .np-link')].length`);
+  check('fullscreen credits are clickable links', fullCredCount === 2, `${fullCredCount}`);
+  await run(`[...document.querySelectorAll('#p-full-sub .np-link')][0].click();`); // artist
+  await new Promise(r => setTimeout(r, 250));
+  const fullCred = await run(`({
+    artist: document.getElementById('pview-artist').classList.contains('active'),
+    closed: document.body.dataset.pfull === '1',
+  })`);
+  check('fullscreen artist credit opens the artist page (closes fullscreen)',
+    fullCred.artist === true && fullCred.closed === false);
+
+  // -- popout right-click navigates the main window --
+  await run(`document.getElementById('p-queue-pop').click();`);
+  await new Promise(r => setTimeout(r, 700));
+  if (popoutWin) {
+    await popoutWin.webContents.executeJavaScript(
+      `document.querySelectorAll('#qo-list .qv-row')[0].dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 100, clientY: 100 }));`, true);
+    await new Promise(r => setTimeout(r, 200));
+    const pmenu = await popoutWin.webContents.executeJavaScript(
+      `[...document.querySelectorAll('.qv-menu .qv-menuitem')].map(b => b.textContent)`, true);
+    check('popout queue rows have the context menu', pmenu.length === 3, JSON.stringify(pmenu));
+    await popoutWin.webContents.executeJavaScript(
+      `[...document.querySelectorAll('.qv-menu .qv-menuitem')][0].click();`, true);
+    await new Promise(r => setTimeout(r, 500));
+    const afterPop = await run(`({
+      mode: document.body.dataset.mode,
+      album: document.getElementById('pview-album').classList.contains('active'),
+    })`);
+    check('popout "Open album" navigates the main window',
+      afterPop.mode === 'player' && afterPop.album === true);
+    await popoutWin.webContents.executeJavaScript(`document.getElementById('qo-reattach').click();`, true);
+    await new Promise(r => setTimeout(r, 500));
+  }
+
   const realErrors = errors.filter(m => !/autoplay|AudioContext|not-allowed|play\(\) failed/i.test(m));
   check('no console errors', realErrors.length === 0, realErrors.slice(0, 3).join(' | '));
 
