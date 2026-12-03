@@ -194,7 +194,8 @@ worth knowing:
 - **Tag edit**: build changes → `tags:plan` diff → confirm → `tags:backup`
   (file copies + manifest, 5 sessions kept) → `tags:write` per track →
   `library:reloadTrack` → `library:saveCache`. The MusicBrainz fill
-  (`mb:albumMeta` → review modal) commits through this same tail.
+  (`mb:search`/`mb:release` → candidate review modal, `mb:remember` →
+  JSON mapping store) commits through this same tail.
 - **Lyrics fetch**: `lyrics:fetch` walks the configured sources; LRCLib
   results auto-save to the `.lrc` sidecar (path from `lyrics:lrcPath`,
   never re-derived in the renderer), scraped results land in

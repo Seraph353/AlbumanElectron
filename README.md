@@ -31,10 +31,12 @@ behavioural spec it implements is [BACKEND.md](docs/BACKEND.md).
   automatic file-copy backups, paste-block bulk edit, and an embedded-picture
   type editor that relabels an MP3 cover (front/back/artist/…, the 22 ID3
   types) without touching the image bytes or any other frame.
-- **MusicBrainz album fill**: search the release database and offer the
-  matched release's album fields, track titles/numbers and MB ids as a
-  reviewable tag-fill plan that commits through the same diff/confirm/
-  backup flow.
+- **MusicBrainz album fill**: search the release database and review the
+  ranked candidates (score, dates, track counts) instead of only the top
+  hit; a picked release can be remembered for that artist/album so the
+  same correction is pre-selected next time. The chosen release's album
+  fields, track titles/numbers and MB ids are offered as a reviewable
+  tag-fill plan that commits through the same diff/confirm/backup flow.
 - **Rename from tags**: batch-rename an album's files from tag values with
   a `{track} - {title}` template (artist/album/year tokens too), a full
   old→new preview, collision-safe unique names, and a recorded batch that
@@ -182,6 +184,7 @@ stream-copies (never re-encodes) and verifies the result before publishing.
 | `http_cache.json` | cached online lookup results (MusicBrainz, LRCLib, Genius — 24 h TTL, capped entries; reset via Settings) |
 | `instrumentals.json` | instrumental database (`artist|title` keys) |
 | `rename_log.json` | tag→filename rename sessions (last 20) — per-session undo |
+| `mb_mappings.json` | remembered MusicBrainz release choices per artist/album |
 | `issues-<hash>.json` | persistent per-root library issue lists (Home tab) |
 | `backups/` | pre-write file-copy backup sessions (5 kept) |
 | `albuman.log` | rotating log (1 MB × 3) |

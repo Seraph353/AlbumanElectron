@@ -272,6 +272,11 @@ handleWorker('sources:label');
 handleWorker('sources:catalog');
 
 handleWorker('mb:albumMeta');
+// Candidate review (C09): search/remember take no paths; the release
+// detail is fetched by id. No trust rule.
+handleWorker('mb:search');
+handleWorker('mb:release');
+handleWorker('mb:remember');
 
 handle('settings:get', () => util.loadSettings());
 // Merge-and-save: concurrent writers (last_root vs flac_root) each send

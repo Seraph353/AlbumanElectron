@@ -12,7 +12,7 @@ const channels = [
   'art:writeFile', 'art:extract', 'art:embed', 'art:validate',
   'coverfix:scan', 'coverfix:fix',
   'sources:ids', 'sources:resolve', 'sources:label', 'sources:catalog',
-  'mb:albumMeta',
+  'mb:albumMeta', 'mb:search', 'mb:release', 'mb:remember',
   'settings:get', 'settings:merge',
   'repair:scanFile', 'repair:repairFile', 'repair:scanPaths', 'repair:repairPaths',
   'flaccheck:probe', 'flaccheck:checkPaths', 'flaccheck:spectrogram', 'flaccheck:resetCache',

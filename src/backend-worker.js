@@ -72,6 +72,9 @@ const handlers = {
   'sources:catalog': () => backend.sources.catalog(),
 
   'mb:albumMeta': (artist, album) => backend.mb.fetchAlbumMetadata(artist, album),
+  'mb:search': (artist, album, limit) => backend.mb.searchReleases(artist, album, limit),
+  'mb:release': (id) => backend.mb.fetchReleaseById(id),
+  'mb:remember': (artist, album, id) => backend.mb.rememberMapping(artist, album, id),
 
   'repair:scanFile': (p) => backend.repair.scanFile(p),
   'repair:repairFile': (p) => backend.repair.repairFile(p),

@@ -1066,17 +1066,67 @@ function mbLocalDisc(t) {
   if (Number.isFinite(t.disc)) return t.disc;
   return 1;
 }
+// MusicBrainz candidate review (C09): several ranked releases with score
+// and evidence instead of only the top hit; the user picks one, can
+// remember the choice for this artist/album (JSON mapping store), and
+// the fill commits through the same review/write tail as before.
 async function openMusicBrainz() {
   const album = state.curAlbum; if (!album) return;
   const artist = consensusFor('albumartist').value || album.artist;
   const albumName = consensusFor('album').value || album.name;
   const m = modal(`<h3>MusicBrainz</h3><pre class="report" id="mb-out">Searching MusicBrainz for “${esc(artist)} — ${esc(albumName)}”…</pre>`);
   const out = m.querySelector('#mb-out');
-  let meta;
-  try { meta = await api('mb:albumMeta', artist, albumName); }
+  let search;
+  try { search = await api('mb:search', artist, albumName, 10); }
   catch (e) { out.textContent = `fetch failed: ${String((e && e.message) || e)}`; return; }
-  if (!meta || !meta.ok) { out.textContent = `no metadata: ${(meta && meta.error) || 'not found'}`; return; }
-  const rel = meta.release;
+  if (!search || !search.ok || !search.candidates.length) {
+    out.textContent = `no candidates: ${(search && search.error) || 'not found'}`;
+    return;
+  }
+  const acceptedId = search.accepted && search.accepted.releaseId;
+  m.innerHTML = `
+    <h3>MusicBrainz — candidates</h3>
+    <p class="muted">${esc(search.candidates.length)} release(s) for “${esc(artist)} — ${esc(albumName)}”. Pick one, optionally remember it for this album.</p>
+    <div id="mb-cands" style="max-height:40vh;overflow:auto"></div>
+    <label class="s-check"><input id="mb-remember" type="checkbox" ${acceptedId ? 'checked' : ''}> Remember this release for “${esc(artist)} — ${esc(albumName)}”</label>
+    <div class="row"><button id="mb-pick" class="primary" disabled>Fetch details…</button><button id="mb-cancel">Cancel</button></div>
+    <div id="mb-err" class="status"></div>`;
+  const candsBox = m.querySelector('#mb-cands');
+  candsBox.innerHTML = search.candidates.map((c, i) => {
+    const remembered = acceptedId === c.id ? ' <span class="chip">remembered</span>' : '';
+    return `<label class="s-check"><input type="radio" name="mb-cand" value="${i}" ${c.id === acceptedId || (!acceptedId && i === 0) ? 'checked' : ''}>
+      <b>${esc(c.title)}</b> — ${esc(c.albumartist || artist)} · ${esc(c.date || 'unknown date')}${c.country ? ' · ' + esc(c.country) : ''} · score ${c.score}${c.trackCount != null ? ` · ${c.trackCount} track(s)` : ''}${remembered}</label>`;
+  }).join('');
+  const pickBtn = m.querySelector('#mb-pick');
+  const selected = () => {
+    const r = candsBox.querySelector('input[name="mb-cand"]:checked');
+    return r ? search.candidates[Number(r.value)] : null;
+  };
+  candsBox.querySelectorAll('input[name="mb-cand"]').forEach(inp => { inp.onchange = () => { pickBtn.disabled = false; }; });
+  m.querySelector('#mb-cancel').onclick = closeModal;
+  pickBtn.onclick = async () => {
+    const cand = selected();
+    if (!cand) return;
+    pickBtn.disabled = true;
+    out.textContent = '';
+    m.querySelector('#mb-err').textContent = `fetching ${cand.title}…`;
+    const detail = await api('mb:release', cand.id).catch(() => null);
+    m.querySelector('#mb-err').textContent = '';
+    if (!detail || !detail.ok) {
+      m.querySelector('#mb-err').textContent = `lookup failed: ${(detail && detail.error) || 'failed'}`;
+      pickBtn.disabled = false;
+      return;
+    }
+    if (m.querySelector('#mb-remember').checked) {
+      await api('mb:remember', artist, albumName, cand.id).catch(() => {});
+    }
+    showMbDetail(m, detail.release, artist, albumName);
+  };
+}
+
+// The fill view for one chosen release (candidate review → this).
+function showMbDetail(m, rel, artist, albumName) {
+  const album = state.curAlbum;
   const mbTracks = [];
   for (const med of rel.media) for (const tr of med.tracks) mbTracks.push({ ...tr, disc: med.disc });
   const multiDisc = rel.media.length > 1;
@@ -1107,7 +1157,7 @@ async function openMusicBrainz() {
   const idNote = rel.artistIds.length > 1 ? ` (primary of ${rel.artistIds.length} artists)` : '';
   m.innerHTML = `
     <h3>MusicBrainz — ${esc(rel.title)}</h3>
-    <p class="muted">${esc(rel.albumartist)} · ${esc(rel.date || rel.firstReleaseDate || 'unknown date')}${rel.label ? ' · ' + esc(rel.label) : ''}${rel.country ? ' · ' + esc(rel.country) : ''} · score ${meta.score} · ${rel.trackCount} track(s)${multiDisc ? ` · ${rel.media.length} disc(s)` : ''}</p>
+    <p class="muted">${esc(rel.albumartist)} · ${esc(rel.date || rel.firstReleaseDate || 'unknown date')}${rel.label ? ' · ' + esc(rel.label) : ''}${rel.country ? ' · ' + esc(rel.country) : ''} · ${rel.trackCount} track(s)${multiDisc ? ` · ${rel.media.length} disc(s)` : ''}</p>
     <h4>Album fields</h4>
     <div id="mb-album"></div>
     <h4>Tracks</h4>
