@@ -31,6 +31,7 @@
         <div id="context-sub" class="muted">Pick a library to get started</div>
       </div>
       <div class="top-actions">
+        <button id="btn-playermode" class="btn ghost" title="Switch to the player mode">▶ Player</button>
         <button id="btn-flac" class="btn ghost" title="FLAC Check & Remux">FLAC Check</button>
         <button id="btn-repair" class="btn ghost" title="Repair Tags & Covers">Repair</button>
         <button id="btn-bulk" class="btn ghost" title="Bulk actions">Bulk</button>
@@ -214,11 +215,150 @@
   </aside>
 </div>
 
+<!-- ================= player shell (mode: player) =================
+     The single surface for playback control (owner's separation rule):
+     browse/queue/steer here; no tag/art/lyrics editing exists in this
+     mode. The manager shell above is the only editing surface. -->
+<div id="player-shell" hidden>
+  <aside id="p-nav">
+    <div class="brand"><span class="brand-dot"></span><span class="brand-name">Albuman</span></div>
+    <div class="lib-card">
+      <div class="lib-row">
+        <button id="p-open" class="btn primary" title="Open library root">Open library</button>
+        <button id="p-rescan" class="btn ghost" title="Rescan">↻</button>
+      </div>
+      <div id="p-root-label" class="muted ellipsis">no library</div>
+    </div>
+    <nav id="p-navbtns">
+      <button data-pview="home" class="pnav active">⌂ Home</button>
+      <button data-pview="search" class="pnav">⌕ Search</button>
+      <button data-pview="artists" class="pnav">Artists</button>
+      <button data-pview="albums" class="pnav">Albums</button>
+      <button data-pview="playlists" class="pnav">♪ Playlists</button>
+    </nav>
+    <div class="p-nav-footer">
+      <button id="p-managermode" class="btn ghost" title="Switch to the manager mode (tag/art editing)">✎ Manager</button>
+    </div>
+  </aside>
+
+  <div id="p-content">
+    <main id="p-main">
+      <section id="pview-home" class="pview active">
+        <h2 id="p-home-title">Home</h2>
+        <div id="p-home-sub" class="muted"></div>
+        <div id="p-home-artists" class="p-grid"></div>
+      </section>
+      <section id="pview-search" class="pview">
+        <input id="p-search" type="search" placeholder="Search tracks, albums, artists…" aria-label="Search">
+        <div id="p-search-out"></div>
+      </section>
+      <section id="pview-artists" class="pview">
+        <h2>Artists</h2>
+        <div id="p-artists" class="p-grid"></div>
+      </section>
+      <section id="pview-albums" class="pview">
+        <h2>Albums</h2>
+        <div id="p-albums" class="p-grid"></div>
+      </section>
+      <section id="pview-playlists" class="pview">
+        <h2>Playlists</h2>
+        <div id="p-playlists" class="muted">Playlists arrive in the next phase.</div>
+      </section>
+      <section id="pview-artist" class="pview">
+        <div class="p-hero">
+          <img id="p-artist-art" alt="">
+          <div>
+            <h2 id="p-artist-name">—</h2>
+            <div id="p-artist-sub" class="muted"></div>
+          </div>
+        </div>
+        <div id="p-artist-albums" class="p-grid"></div>
+      </section>
+      <section id="pview-album" class="pview">
+        <div class="p-hero">
+          <img id="p-album-art" alt="">
+          <div>
+            <div class="muted" id="p-album-artist">—</div>
+            <h2 id="p-album-name">—</h2>
+            <div id="p-album-sub" class="muted"></div>
+            <div class="toolbar-row">
+              <button id="p-album-play" class="btn primary">▶ Play album</button>
+              <button id="p-album-queue" class="btn ghost">+ Add album to queue</button>
+            </div>
+          </div>
+        </div>
+        <ol id="p-album-tracks" class="p-tracks"></ol>
+      </section>
+    </main>
+
+    <footer id="p-np" hidden>
+      <button id="p-np-expand" class="p-np-artbtn" title="Expanded view">
+        <img id="p-np-art" alt="">
+      </button>
+      <div class="p-np-meta">
+        <div id="p-np-title" class="p-np-title ellipsis">—</div>
+        <div id="p-np-sub" class="muted ellipsis"></div>
+      </div>
+      <div class="p-np-center">
+        <div class="p-np-transport">
+          <button id="p-shuffle" class="p-tbtn" title="Shuffle">⤨</button>
+          <button id="p-prev" class="p-tbtn" title="Previous">⏮</button>
+          <button id="p-play" class="p-tbtn p-play" title="Play/Pause">▶</button>
+          <button id="p-next" class="p-tbtn" title="Next">⏭</button>
+          <button id="p-repeat" class="p-tbtn" title="Repeat: off">↻</button>
+        </div>
+        <div class="p-np-seekrow">
+          <span id="p-pos" class="p-time">0:00</span>
+          <input id="p-seek" type="range" min="0" max="1000" value="0" aria-label="Seek">
+          <span id="p-dur" class="p-time">0:00</span>
+        </div>
+      </div>
+      <div class="p-np-right">
+        <button id="p-queuebtn" class="p-tbtn" title="Queue">☰<span id="p-queuecount" class="p-badge" hidden>0</span></button>
+        <button id="p-mute" class="p-tbtn" title="Mute">🔊</button>
+        <input id="p-vol" type="range" min="0" max="100" value="90" aria-label="Volume">
+      </div>
+    </footer>
+
+    <aside id="p-queue" hidden>
+      <div class="qs-head">
+        <span class="qs-label">Queue</span>
+        <button id="p-queue-clear" class="qs-x" title="Clear queue">✕</button>
+        <button id="p-queue-hide" class="qs-x" title="Close">»</button>
+      </div>
+      <ol id="p-queue-list"></ol>
+    </aside>
+  </div>
+
+  <div id="p-expanded" hidden>
+    <button id="p-expand-close" class="qs-x" title="Back">✕</button>
+    <img id="p-expand-art" alt="">
+    <div class="p-expand-meta">
+      <div id="p-expand-title">—</div>
+      <div id="p-expand-sub" class="muted"></div>
+      <div class="p-np-seekrow">
+        <span id="p-expand-pos" class="p-time">0:00</span>
+        <input id="p-expand-seek" type="range" min="0" max="1000" value="0" aria-label="Seek">
+        <span id="p-expand-dur" class="p-time">0:00</span>
+      </div>
+      <div class="p-np-transport">
+        <button id="p-expand-shuffle" class="p-tbtn" title="Shuffle">⤨</button>
+        <button id="p-expand-prev" class="p-tbtn" title="Previous">⏮</button>
+        <button id="p-expand-play" class="p-tbtn p-play" title="Play/Pause">▶</button>
+        <button id="p-expand-next" class="p-tbtn" title="Next">⏭</button>
+        <button id="p-expand-repeat" class="p-tbtn" title="Repeat: off">↻</button>
+      </div>
+    </div>
+    <canvas id="p-viz"></canvas>
+  </div>
+</div>
+
 <!-- modal root -->
 <div id="modal-root"></div>
 
 <script src="../src/player/queue-model.js"></script>
 <script src="player-engine.js"></script>
 <script src="renderer.js"></script>
+<script src="player-ui.js"></script>
 </body>
 </html>

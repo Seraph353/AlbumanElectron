@@ -14,17 +14,22 @@ behavioural spec it implements is [BACKEND.md](docs/BACKEND.md).
 
 ## Features
 
-- **Playback (in progress)**: audio streams over an `albuman-media://`
-  protocol that re-validates every request in the main process — only
-  files inside the opened library root with a browser-decodable format
-  (FLAC, MP3, M4A/AAC, OGG/Opus, WAV) are playable, and HTTP Range support
-  makes seeking exact. Formats the browser cannot decode (`.ape`, `.tta`,
-  …) are surfaced as not playable rather than silently failing. A play
-  queue (shuffle, repeat, play-next/add-to-queue) persists between
-  launches per library root. **Mode separation**: the manager shell only
-  shows a read-only "Now playing" sidebar while a queue runs — queueing
-  and playback control live in the player mode, tag editing in the
-  manager mode.
+- **Playback (in progress)**: a full player mode alongside the manager —
+  Spotify-style library browsing (artists, albums, search), per-album and
+  per-track play actions, a now-playing bar with transport/seek/volume, a
+  queue panel (jump, remove, reorder, shuffle, repeat) and an expanded
+  now-playing view. Audio streams over an `albuman-media://` protocol
+  that re-validates every request in the main process — only files inside
+  the opened library root with a browser-decodable format (FLAC, MP3,
+  M4A/AAC, OGG/Opus, WAV) are playable, and HTTP Range support makes
+  seeking exact; formats the browser cannot decode (`.ape`, `.tta`, …)
+  are surfaced as not playable rather than silently failing. The play
+  queue persists between launches per library root. **Mode separation**:
+  the `primary_mode` setting (default `manager`) picks which shell the
+  app opens in; both switch live. The manager shell only shows a
+  read-only "Now playing" sidebar while a queue runs — queueing and
+  playback control live in the player mode, tag editing in the manager
+  mode, and neither shell exposes the other's functions.
 - **Library health issues**: a persistent per-root list of everything
   needing attention — missing or unsynced `.lrc` sidecars, incomplete
   tags, untaggable files, missing embedded/album/artist art — shown on
@@ -205,7 +210,7 @@ stream-copies (never re-encodes) and verifies the result before publishing.
 
 | File | Purpose |
 |---|---|
-| `settings.json` | last library root, source order + custom sources, choose mode, remux-backup option, worker-thread count, UI theme (written atomically) |
+| `settings.json` | last library root, primary shell mode (`primary_mode`: manager/player), source order + custom sources, choose mode, remux-backup option, worker-thread count, UI theme (written atomically) |
 | `library_cache-<hash>.json` | one scan cache per library root (version 5: global + per-album signatures, multi-disc `disc` field) — each root reloads instantly between starts; a legacy single `library_cache.json` is migrated on first save |
 | `flaccheck_cache-<hash>.json` | one FLAC check result cache per scanned folder — re-checks only probe new or changed files (reset via Settings) |
 | `http_cache.json` | cached online lookup results (MusicBrainz, LRCLib, Genius — 24 h TTL, capped entries; reset via Settings) |

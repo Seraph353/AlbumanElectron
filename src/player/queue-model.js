@@ -168,6 +168,27 @@ class QueueModel {
     return true;
   }
 
+  // Swap two displayed rows (positions in the play order) — the queue
+  // panel's up/down buttons. In shuffle mode the order permutation itself
+  // swaps; in natural mode display == items order, so the items trade
+  // places and the identity order is preserved (later appends/inserts
+  // rebuild identity losslessly). Swapping the current row with another
+  // makes the other track the current one — the engine reloads it.
+  swapOrder(posA, posB) {
+    const a = Number(posA), b = Number(posB);
+    const n = this.order.length;
+    if (!(a >= 0 && a < n) || !(b >= 0 && b < n)) return false;
+    if (a === b) return true;
+    if (!this.shuffle) {
+      const ia = this.order[a], ib = this.order[b];
+      [this.items[ia], this.items[ib]] = [this.items[ib], this.items[ia]];
+      this.order = this.items.map((_, i) => i);
+    } else {
+      [this.order[a], this.order[b]] = [this.order[b], this.order[a]];
+    }
+    return true;
+  }
+
   // Jump to a queue position (index into order) or an item index.
   jump(pos) {
     if (typeof pos === 'number' && pos >= 0 && pos < this.order.length) {

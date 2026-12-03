@@ -227,6 +227,18 @@ const playerEngine = (() => {
       if (ok) { emit('queue'); save(true); }
       return ok;
     },
+    // Move a queue row within the displayed (play) order — the panel's
+    // up/down buttons. Positions are display positions; swapping the
+    // current row with another reloads that track as current.
+    moveQueueRow(posA, posB) {
+      const before = current();
+      const ok = model.swapOrder(posA, posB);
+      if (!ok) return false;
+      if (before && current() !== before) loadCurrent(!audio.paused);
+      emit('queue');
+      save(true);
+      return true;
+    },
     jumpToItem(itemIndex) {
       const t = model.jumpToItem(itemIndex);
       if (t) loadCurrent(true);

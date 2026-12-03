@@ -116,6 +116,8 @@ All channels return the same envelope: `{ok: true, result}` or
 | `src/player/queue-model.js` | ~230 | Pure play-queue model (no Electron, no DOM): seeded deterministic shuffle, repeat off/all/one, insert-next/append/remove/reorder with current-track preservation, snapshot/restore validation; loaded as a classic script by the renderer, required by tests |
 | `src/player-state.js` | ~80 | Persistent playback session (`player_state.json`): shape validation, atomic write, corrupt-file discard; Electron-free, main handles the pathless `player:saveState`/`loadState` channels |
 | `renderer/renderer.js` | 2426 | All UI (tabs, modals, tree, editors, detector training) |
+| `renderer/player-engine.js` | ~300 | Playback engine: one `<audio>` (albuman-media://, `crossOrigin='anonymous'`) → `MediaElementSource` → `AnalyserNode` → `GainNode`; drives the queue model; session save/restore, volume/seek/transport API, state subscription |
+| `renderer/player-ui.js` | ~330 | Player shell (mode: player): sidebar nav + browse/search views, album/artist detail, all playback control (transport, queue panel with jump/remove/swap), expanded now-playing view; `setMode()` switches shells and persists `primary_mode` |
 | `cli/flaccheck.js`, `cli/changes.js` | 126 | Standalone CLI over the same backend |
 
 ## Data model
@@ -209,10 +211,14 @@ worth knowing:
   (`src/player-state.js`, validated + atomic, via the pathless
   `player:saveState`/`player:loadState` channels) and is restored —
   paused — on the next launch under the same library root.
-  **Mode separation (owner rule)**: the manager shell only *observes* a
+  **Mode separation (owner rule)**: media management and playback control
+  are separate shells in one window. The manager shell only *observes* a
   running session via the collapsible view-only Now-playing sidebar; it
-  has no play/queue/transport controls. All playback control lives in the
-  player shell (upcoming phase).
+  has no play/queue/transport controls. All playback control (browse,
+  enqueue, transport, queue reorder) lives in the player shell
+  (`renderer/player-ui.js`), which has no editing UI. `primary_mode`
+  (settings key, default `manager`) decides which shell loads; both
+  switch live via `setMode()` — `body[data-mode]` shows exactly one.
 - **Open library**: `loadRoot` → `library:loadCache` (instant on signature
   match) → miss → `library:scan` (incremental) → `library:saveCache`.
 - **Tag edit**: build changes → `tags:plan` diff → confirm → `tags:backup`
@@ -328,7 +334,7 @@ worth knowing:
 npm test        # node --test test/*.test.js
 ```
 
-235 tests, stdlib `node:test` only. Layout:
+238 tests, stdlib `node:test` only. Layout:
 
 | File | Covers |
 |---|---|

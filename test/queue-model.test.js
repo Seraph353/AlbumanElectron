@@ -140,6 +140,40 @@ describe('queue mutations', () => {
     assert.deepStrictEqual(q.jumpToItem(2), T(3));
     assert.deepStrictEqual(q.next(), null);
   });
+
+  it('swapOrder trades two displayed rows in natural mode (items swap, identity kept)', () => {
+    const q = new QueueModel({ items: [T(1), T(2), T(3)], start: 1 });
+    assert.strictEqual(q.swapOrder(0, 2), true);
+    assert.deepStrictEqual(q.items, [T(3), T(2), T(1)]);
+    assert.deepStrictEqual(q.order, [0, 1, 2]);
+    assert.deepStrictEqual(q.current(), T(2)); // display pos 1 unchanged
+    assert.strictEqual(q.swapOrder(0, 3), false);
+    assert.strictEqual(q.swapOrder(1, 1), true);
+  });
+
+  it('swapOrder trades two displayed rows in shuffle mode (order permutation)', () => {
+    const q = new QueueModel({ items: [T(1), T(2), T(3), T(4)], start: 2 });
+    q.setShuffle(true);
+    const cur = q.current();
+    const curPos = q.pos;
+    const a = q.items[q.order[q.pos + 1]];
+    const b = q.items[q.order[q.pos + 2]];
+    q.swapOrder(q.pos + 1, q.pos + 2);
+    // current row unchanged, the two displayed rows traded places
+    assert.deepStrictEqual(q.current(), cur);
+    assert.strictEqual(q.pos, curPos);
+    assert.strictEqual(q.items[q.order[q.pos + 1]], b);
+    assert.strictEqual(q.items[q.order[q.pos + 2]], a);
+  });
+
+  it('a manual natural-mode reorder survives a later append', () => {
+    const q = new QueueModel({ items: [T(1), T(2), T(3)], start: 0 });
+    q.swapOrder(0, 1); // display: T2, T1, T3 (items follow)
+    q.append([T(4)]);
+    assert.deepStrictEqual(q.items, [T(2), T(1), T(3), T(4)]);
+    assert.deepStrictEqual(q.order, [0, 1, 2, 3]);
+    assert.deepStrictEqual(q.next(), T(1));
+  });
 });
 
 describe('queue shuffle', () => {

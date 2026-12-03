@@ -108,7 +108,7 @@ async function restorePlayerSession() {
 
 // ---------- startup ----------
 async function init() {
-  wireToolbar(); wireTabs(); wireAlbumArt(); wireArtistArt(); wireLyrics(); wireTags(); wireUpdates(); wireQueueSide();
+  wireToolbar(); wireTabs(); wireAlbumArt(); wireArtistArt(); wireLyrics(); wireTags(); wireUpdates(); wireQueueSide(); wirePlayerUI();
   const rc = $('issues-recompute');
   if (rc) rc.onclick = () => refreshIssues();
   const ex = $('issues-export');
@@ -119,6 +119,9 @@ async function init() {
 
   try { state.settings = await api('settings:get'); } catch { state.settings = {}; }
   applyTheme(state.settings.theme);
+  // primary shell: `primary_mode` setting ('manager' default) — the owner
+  // wants the player mode selectable as the primary, both switchable live
+  setMode(state.settings.primary_mode === 'player' ? 'player' : 'manager', false);
   const last = state.settings.last_root || null;
   if (last) await loadRoot(last, true);
   else status('Open… to choose a library root.');
@@ -147,6 +150,7 @@ async function loadRoot(root, useCache = true) {
   refreshAllTabs();
   status(`Loaded ${state.artists.length} artist(s) from ${root}.`);
   restorePlayerSession();
+  pRefresh();
 }
 
 function allAlbums() {
