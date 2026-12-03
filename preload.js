@@ -10,6 +10,7 @@ const channels = [
   'lyrics:embeddedInfo', 'lyrics:planExport', 'lyrics:exportFromTags',
   'art:fetchAlbum', 'art:fetchArtist', 'art:albumChoices', 'art:artistChoices',
   'art:writeFile', 'art:extract', 'art:embed', 'art:validate',
+  'coverfix:scan', 'coverfix:fix',
   'sources:ids', 'sources:resolve', 'sources:label', 'sources:catalog',
   'mb:albumMeta',
   'settings:get', 'settings:merge',

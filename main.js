@@ -260,6 +260,11 @@ handleWorker('art:extract');
 handleWorker('art:embed');
 handleWorker('art:validate');
 
+// Embedded cover health scan/fix (C08) — model paths, core-function
+// channel like art:embed.
+handleWorker('coverfix:scan');
+handleWorker('coverfix:fix');
+
 handleWorker('sources:ids');
 handleWorker('sources:resolve');
 handleWorker('sources:label');

@@ -41,7 +41,10 @@ behavioural spec it implements is [BACKEND.md](docs/BACKEND.md).
   can be undone (the undo log re-validates against the current tree).
 - **Album & artist art**: fetch from MusicBrainz/Cover Art Archive, iTunes,
   Last.fm, Bandcamp, Wikipedia/Wikimedia, Deezer; extract from or embed into
-  audio files; per-source "choose mode". All online fetches (art, lyrics,
+  audio files; per-source "choose mode"; and an embedded-cover health
+  check per album — missing/oversized/unsupported covers are listed with
+  a reason and can be fixed from the folder art (downscaled to a ≤800 px
+  JPEG front cover, backed up first). All online fetches (art, lyrics,
   MusicBrainz) share one polite HTTP layer: per-host rate limiting
   (1 req/s for MusicBrainz), `Retry-After` handling, and a day-long lookup
   cache with a reset button in Settings.

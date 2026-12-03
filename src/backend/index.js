@@ -10,6 +10,7 @@ module.exports = {
   library: require('./library'),
   rename: require('./rename'),
   art: require('./art'),
+  coverfix: require('./coverfix'),
   mb: require('./mb'),
   repair: require('./repair'),
   flaccheck: require('./flaccheck'),

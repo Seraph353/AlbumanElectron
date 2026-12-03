@@ -63,6 +63,9 @@ const handlers = {
   'art:embed': (p, dataB64) => backend.art.embedArt(p, Buffer.from(dataB64, 'base64')),
   'art:validate': (dataB64) => backend.art.validateImageBytes(Buffer.from(dataB64, 'base64')),
 
+  'coverfix:scan': (pathsIn, emit) => backend.coverfix.scanEmbeds(pathsIn, { emit }),
+  'coverfix:fix': (items, root, emit) => backend.coverfix.fixEmbeds(items, root, { emit }),
+
   'sources:ids': (cat) => backend.sources.sourceIds(cat),
   'sources:resolve': (cat) => backend.sources.resolveSources(cat),
   'sources:label': (id) => backend.sources.labelFor(id),

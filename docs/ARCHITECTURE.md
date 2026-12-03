@@ -95,6 +95,7 @@ All channels return the same envelope: `{ok: true, result}` or
 | `src/backend/jobs.js` | ~60 | Generic long-job runner (C11): cooperative cancel by token, determinate progress with ETA, stop-after-current-item semantics; cancel broadcasts from main to every worker as a control message |
 | `src/backend/lyrics.js` | ~370 | `.lrc` sidecars, embedded↔sidecar round-trip, LRCLib/Genius chain, instrumental DB |
 | `src/backend/art.js` | ~525 | Art sources, download/validate, extract/embed (mkdtemp for ffmpeg); fetches route through `http.js` |
+| `src/backend/coverfix.js` | ~170 | Embedded-cover health scan/fix (C08): missing/oversized/unsupported verdicts, ≤800px JPEG re-encode via ffmpeg, front-cover embed through the backup tail |
 | `src/backend/mb.js` | ~72 | MusicBrainz release search/lookup mapped to the tag vocabulary (cached via `http.js`) |
 | `src/backend/mb.js` | 71 | MusicBrainz release search/lookup mapped to the tag vocabulary |
 | `src/backend/sources.js` | 108 | Source registry; user order + custom sources from settings; `catalog()` feeds the Settings source manager |

@@ -428,6 +428,7 @@ function wireAlbumArt() {
     }
     $('album-status').textContent = `embedded into ${n} file(s)`;
   };
+  $('btn-album-covercheck').onclick = openCoverCheck;
   $('btn-album-remove').onclick = async () => {
     if (!state.curAlbum || !state.curAlbum.art_file) return;
     if (!confirm('Remove album art file?')) return;
@@ -923,7 +924,68 @@ async function commitTagJobs(jobs) {
   return `wrote ${n} file(s)`;
 }
 
-// ---------- tag→filename rename (C01) ----------
+// ---------- embedded cover health scan/fix (C08) ----------
+// Scans the current album's tracks for missing/oversized/unsupported
+// embedded covers and offers a confirmed fix: embed the album's folder
+// art (or re-encode the existing embed when the folder has none) as a
+// ≤800px JPEG front cover, backed up first.
+const COVER_STATUS = {
+  ok: ['ok', ''], missing: ['missing', 'no embedded artwork'],
+  oversized: ['oversized', 'too large for tags'], unsupported: ['unsupported', 'odd format'],
+  untaggable: ['untaggable', ''], unreadable: ['unreadable', ''],
+};
+async function openCoverCheck() {
+  const album = state.curAlbum; if (!album) return;
+  const m = modal(`<h3>Embedded Cover Check</h3><div id="m-rows" class="m-pics" style="max-height:40vh;overflow:auto"><span class="muted">scanning…</span></div>
+    <div class="row"><button id="m-fix-folder" class="primary" disabled>Fix with folder art</button><button id="m-fix-existing" class="btn" disabled>Re-encode existing</button><button id="m-cancel">Close</button></div>
+    <div id="m-err" class="status"></div>`);
+  m.querySelector('#m-cancel').onclick = closeModal;
+  const paths = (album.tracks || []).map(t => t.path);
+  const off = window.albuman.on('job:progress', (p) => {
+    if (p.channel === 'coverfix:scan') m.querySelector('#m-rows').innerHTML = `<span class="muted">scanning ${p.done}/${p.total}…</span>`;
+  });
+  let results = [];
+  try {
+    results = await api('coverfix:scan', paths).catch(() => []);
+  } finally { off(); }
+  const problems = results.filter(r => r.status !== 'ok');
+  const renderResults = () => {
+    m.querySelector('#m-rows').innerHTML = results.map(r => {
+      const badge = r.status === 'ok'
+        ? '<span class="muted">ok</span>'
+        : `<span style="border:1px solid currentColor;border-radius:8px;padding:0 6px">${esc(r.status)}</span>`;
+      return `<div class="row" style="justify-content:flex-start;gap:8px"><code style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.path.split('/').pop())}</code>${badge}<span class="muted">${esc(r.why || (COVER_STATUS[r.status] || ['',''])[1])}</span></div>`;
+    }).join('') || '<span class="muted">no files scanned</span>';
+  };
+  renderResults();
+  const fixFolder = m.querySelector('#m-fix-folder');
+  const fixExisting = m.querySelector('#m-fix-existing');
+  fixFolder.disabled = !problems.length || !album.art_file;
+  fixExisting.disabled = !problems.filter(r => r.status === 'oversized' || r.status === 'unsupported').length;
+  if (!album.art_file) fixFolder.title = 'no folder art available for this album';
+  const runFix = async (source) => {
+    const targets = source === 'folder'
+      ? problems.map(r => ({ path: r.path, source: 'folder' }))
+      : problems.filter(r => r.status === 'oversized' || r.status === 'unsupported').map(r => ({ path: r.path, source: 'existing' }));
+    if (!targets.length) return;
+    if (!confirm(`Fix ${targets.length} file(s)? Each file is backed up first; only the front-cover frame changes.`)) return;
+    const offFix = window.albuman.on('job:progress', (p) => {
+      if (p.channel === 'coverfix:fix') m.querySelector('#m-err').textContent = `fixing ${p.done}/${p.total}…`;
+    });
+    let out = [];
+    try {
+      out = await api('coverfix:fix', targets, state.root).catch(() => []);
+    } finally { offFix(); }
+    const okN = out.filter(r => r.ok).length;
+    const fails = out.filter(r => !r.ok).map(r => `${r.path.split('/').pop()}: ${r.reason}`);
+    m.querySelector('#m-err').textContent = `fixed ${okN} file(s)${fails.length ? ' — ' + fails.join('; ') : ''}`;
+    // rescan in place and re-render
+    results = await api('coverfix:scan', paths).catch(() => []);
+    renderResults();
+  };
+  fixFolder.onclick = () => runFix('folder');
+  fixExisting.onclick = () => runFix('existing');
+}
 // Plans a whole-album rename from tag values (default `{track} - {title}`),
 // previews every old→new path, and applies after confirmation. The undo
 // log lives app-side (`rename_log.json`); sessions can be reversed here.
