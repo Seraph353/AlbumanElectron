@@ -96,7 +96,63 @@ function pCard(entry, kind) {
     if (kind === 'artist') pOpenArtist(entry);
     else pOpenAlbum(entry);
   };
+  // right-click: play / shuffle / add the whole item to the queue or a
+  // playlist (the owner-requested playlist add runs the same commit path
+  // as the manager's Tags-tab flow)
+  card.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const tracks = kind === 'artist'
+      ? allAlbums().filter(x => x.artist === entry).flatMap(albumTracks)
+      : albumTracks(entry);
+    if (!tracks.length) return;
+    const items = [
+      {
+        label: kind === 'artist' ? 'Play catalogue' : 'Play',
+        fn: () => (kind === 'artist' ? pPlayArtistNatural(entry) : pPlayAlbum(entry, 0)),
+      },
+      {
+        label: 'Shuffle',
+        fn: () => {
+          playerEngine.play(tracks, 0);
+          playerEngine.setShuffle(true);
+          status(`Shuffling ${kind === 'artist' ? entry.name : entry.album.name}.`);
+        },
+      },
+      {
+        label: 'Add to queue',
+        fn: () => {
+          const n = playerEngine.addToQueue(tracks);
+          status(`Queued ${n} track(s).`);
+        },
+      },
+      {
+        label: 'Add to playlist…',
+        fn: () => openPlayerPlaylistModal(tracks),
+      },
+    ];
+    if (kind === 'album') {
+      items.push({ label: 'Open artist', fn: () => pOpenArtist(entry.artist) });
+    }
+    AlbumanQueueView.showQueueMenu(e.clientX, e.clientY, items);
+  });
   return card;
+}
+// Play an artist's catalogue in natural (unshuffled) order — the hover
+// button shuffles, the menu offers both.
+function pPlayArtistNatural(a) {
+  const tracks = allAlbums().filter(x => x.artist === a).flatMap(albumTracks);
+  if (!tracks.length) return;
+  playerEngine.play(tracks, 0);
+  status(`Playing ${a.name} — ${tracks.length} track(s).`);
+}
+// Player-mode "add to playlist" picker (same commit path as the manager).
+function openPlayerPlaylistModal(tracks) {
+  if (!state.root || !tracks.length) return;
+  api('playlists:list', state.root).then(list => {
+    state.playlists = list;
+    playlistPickerModal(tracks.length, () => tracks);
+  }).catch(() => {});
 }
 
 // ---- views ----

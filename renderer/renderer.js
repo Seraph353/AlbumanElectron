@@ -246,11 +246,29 @@ function wirePlaylists() {
   // Add the Tags tab's current selection to a playlist (manager editing).
   $('btn-tags-playlist').onclick = () => openAddToPlaylist();
 }
-function openAddToPlaylist() {
-  const tracks = selectedTagTracks().map(playlistRef);
-  if (!tracks.length || !state.root) return;
+// Shared commit path for "add to playlist" (manager Tags tab and the
+// player's card right-click menus): appends track refs to an existing or
+// newly created playlist. Returns { pl } or { error }.
+async function commitPlaylistAdd(plId, newName, tracks) {
+  try {
+    if (newName) {
+      const created = await api('playlists:create', state.root, newName);
+      plId = created.id;
+    }
+    const list = await api('playlists:list', state.root);
+    const pl = list.find(p => p.id === plId);
+    if (!pl) throw new Error('no such playlist');
+    await api('playlists:setTracks', state.root, plId, pl.tracks.concat(tracks));
+    state.playlists = await api('playlists:list', state.root);
+    state.plSel = plId;
+    return { pl };
+  } catch (e) {
+    return { error: String((e && e.message) || e) };
+  }
+}
+function playlistPickerModal(trackCount, onOk) {
   const opts = state.playlists.map(p => `<option value="${esc(p.id)}">${esc(p.name)} (${p.tracks.length})</option>`).join('');
-  const m = modal(`<h3>Add ${tracks.length} track(s) to playlist</h3>
+  const m = modal(`<h3>Add ${trackCount} track(s) to playlist</h3>
     <label>Playlist<br><select id="m-pl">${opts}</select></label>
     <label>…or create new: <input id="m-pl-new" type="text" placeholder="New playlist name"></label>
     <div class="row"><button id="m-pl-ok" class="primary">Add</button><button id="m-cancel">Cancel</button></div>
@@ -258,26 +276,20 @@ function openAddToPlaylist() {
   m.querySelector('#m-cancel').onclick = closeModal;
   m.querySelector('#m-pl-ok').onclick = async () => {
     const newId = m.querySelector('#m-pl-new').value.trim();
-    let plId = m.querySelector('#m-pl').value;
+    const plId = m.querySelector('#m-pl').value;
     const st = m.querySelector('#m-pl-status');
-    try {
-      if (newId) {
-        const created = await api('playlists:create', state.root, newId);
-        plId = created.id;
-      }
-      const list = await api('playlists:list', state.root);
-      const pl = list.find(p => p.id === plId);
-      if (!pl) throw new Error('no such playlist');
-      await api('playlists:setTracks', state.root, plId, pl.tracks.concat(tracks));
-      state.playlists = await api('playlists:list', state.root);
-      state.plSel = plId;
-      status(`Added ${tracks.length} track(s) to "${pl.name}".`);
-      closeModal();
-      refreshPlaylistsTab();
-    } catch (e) {
-      st.textContent = String((e && e.message) || e);
-    }
+    const r = await commitPlaylistAdd(plId, newId, onOk());
+    if (r.error) { st.textContent = r.error; return; }
+    status(`Added ${trackCount} track(s) to "${r.pl.name}".`);
+    closeModal();
+    refreshPlaylistsTab();
   };
+  return m;
+}
+function openAddToPlaylist() {
+  const tracks = selectedTagTracks().map(playlistRef);
+  if (!tracks.length || !state.root) return;
+  playlistPickerModal(tracks.length, () => tracks);
 }
 
 // ---------- startup ----------

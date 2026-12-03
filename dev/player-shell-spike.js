@@ -449,7 +449,56 @@ app.whenReady().then(async () => {
   check('fullscreen artist credit opens the artist page (closes fullscreen)',
     fullCred.artist === true && fullCred.closed === false);
 
+  // -- library card right-click menus (artists view) --
+  await run(`playerEngine.stop(); pshow('artists');`);
+  await new Promise(r => setTimeout(r, 300));
+  await run(`document.querySelector('#p-artists .p-card').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 150, clientY: 150 }));`);
+  await new Promise(r => setTimeout(r, 150));
+  const cardMenu = await run(`[...document.querySelectorAll('.qv-menu .qv-menuitem')].map(b => b.textContent)`);
+  check('artist card right-click offers the expected actions',
+    JSON.stringify(cardMenu) === JSON.stringify(['Play catalogue', 'Shuffle', 'Add to queue', 'Add to playlist…']),
+    JSON.stringify(cardMenu));
+  await run(`[...document.querySelectorAll('.qv-menu .qv-menuitem')][2].click();`); // Add to queue
+  await new Promise(r => setTimeout(r, 300));
+  const qAfterCard = await run(`playerEngine.snapshot().queue.items.length`);
+  check('artist "Add to queue" appends the whole catalogue', qAfterCard === 3, `${qAfterCard}`);
+  await run(`playerEngine.stop();`);
+  // album card: shuffle
+  await run(`pshow('albums');`);
+  await new Promise(r => setTimeout(r, 250));
+  await run(`document.querySelector('#p-albums .p-card').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 150, clientY: 150 }));`);
+  await new Promise(r => setTimeout(r, 150));
+  const albumMenu = await run(`[...document.querySelectorAll('.qv-menu .qv-menuitem')].map(b => b.textContent)`);
+  check('album card right-click offers the expected actions',
+    JSON.stringify(albumMenu) === JSON.stringify(['Play', 'Shuffle', 'Add to queue', 'Add to playlist…', 'Open artist']),
+    JSON.stringify(albumMenu));
+  await run(`[...document.querySelectorAll('.qv-menu .qv-menuitem')][1].click();`); // Shuffle
+  await new Promise(r => setTimeout(r, 300));
+  const shuffled = await run(`({ len: playerEngine.snapshot().queue.items.length, sh: playerEngine.snapshot().queue.shuffle })`);
+  check('album "Shuffle" plays the album shuffled', shuffled.len === 3 && shuffled.sh === true,
+    `len=${shuffled.len} sh=${shuffled.sh}`);
+  await run(`playerEngine.stop();`);
+  // album card: Add to playlist… (create-new via the picker modal)
+  await run(`pshow('albums');`);
+  await run(`document.querySelector('#p-albums .p-card').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 150, clientY: 150 }));`);
+  await run(`[...document.querySelectorAll('.qv-menu .qv-menuitem')][3].click();`); // Add to playlist…
+  await new Promise(r => setTimeout(r, 400));
+  const picker = await run(`({
+    open: !!document.querySelector('.modal'),
+    sel: !!document.querySelector('.modal #m-pl'),
+    input: !!document.querySelector('.modal #m-pl-new'),
+  })`);
+  check('album "Add to playlist…" opens the picker modal', picker.open && picker.sel && picker.input);
+  await run(`document.querySelector('.modal #m-pl-new').value = 'Card Mix';`);
+  await run(`document.querySelector('.modal #m-pl-ok').click();`);
+  await new Promise(r => setTimeout(r, 500));
+  const plCheck = await run(`api('playlists:list', state.root).then(l => l.find(p => p.name === 'Card Mix'))`);
+  check('playlist picker created a playlist with the album\'s tracks',
+    plCheck && plCheck.tracks.length === 3, plCheck ? `${plCheck.tracks.length} tracks` : 'missing');
+
   // -- popout right-click navigates the main window --
+  await run(`pPlayAlbum(allAlbums()[0], 0);`); // the popout needs queue rows
+  await new Promise(r => setTimeout(r, 300));
   await run(`document.getElementById('p-queue-pop').click();`);
   await new Promise(r => setTimeout(r, 700));
   if (popoutWin) {
