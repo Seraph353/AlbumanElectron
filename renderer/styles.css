@@ -909,14 +909,20 @@ body[data-pfull="1"] #p-nav { display: none; }
 body[data-pfull="1"] #p-np { order: 2; position: relative; z-index: 2; }
 /* fullscreen player: slides up from the bottom behind the player bar
    (YTM-style). #p-main and #p-full are both flex:1 siblings, so #p-main
-   must be display:none from the first frame — keeping it visible during
-   the slide would halve the pane and make it snap to full height after. */
+   must be display:none from the first frame — keeping it visible as a
+   flex sibling would halve the pane and make it snap to full height
+   after. While the slide runs (.pfull-anim) the library page instead
+   stays up as an absolute overlay underneath the rising pane. */
 body[data-pfull="1"] #p-full {
   display: flex;
+  z-index: 1;
   /* promote to its own compositor layer from the first frame so the
      slide never runs on the janky main thread */
   will-change: transform;
   animation: pfull-in .3s cubic-bezier(.3,.7,.25,1);
+}
+body[data-pfull="1"].pfull-anim #p-main {
+  display: block; position: absolute; inset: 0; z-index: 0; overflow: hidden;
 }
 /* specificity note: must out-rank body[data-pfull="1"] #p-full above or
    the closing animation silently loses the cascade */

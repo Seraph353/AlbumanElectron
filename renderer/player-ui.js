@@ -627,13 +627,20 @@ function paintRightTab() {
   $p('p-full-lyrics').hidden = pRightTab !== 'lyrics';
 }
 
+let pfullAnimTimer = null;
+
 function openFull() {
   if (pFullOpen) return;
   pFullOpen = true;
   document.body.dataset.pfull = '1';
+  // .pfull-anim keeps the library page up (as an absolute overlay) while
+  // the fullscreen pane slides over it, so nothing vanishes on click
+  document.body.classList.add('pfull-anim');
   const full = $p('p-full');
   full.classList.remove('closing');
   full.hidden = false;
+  clearTimeout(pfullAnimTimer);
+  pfullAnimTimer = setTimeout(() => document.body.classList.remove('pfull-anim'), 320);
   // the drawer and the popout are redundant while the right pane shows the queue
   pQueueOpen = false;
   $p('p-queue').hidden = true;
@@ -658,13 +665,17 @@ function closeFull() {
   if (!pFullOpen) return;
   pFullOpen = false;
   vizStop();
-  // slide the fullscreen pane back down before hiding it (matches pfull-out)
+  // slide the fullscreen pane back down before hiding it (matches
+  // pfull-out); .pfull-anim keeps the library page visible underneath
+  document.body.classList.add('pfull-anim');
+  clearTimeout(pfullAnimTimer);
   const full = $p('p-full');
   full.classList.add('closing');
   setTimeout(() => {
     full.classList.remove('closing');
     full.hidden = true;
     document.body.dataset.pfull = '';
+    document.body.classList.remove('pfull-anim');
   }, 240);
 }
 function renderFullQueue(queue) {
