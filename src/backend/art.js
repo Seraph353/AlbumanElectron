@@ -15,13 +15,12 @@ const CAA = 'https://coverartarchive.org';
 const ITUNES = 'https://itunes.apple.com/search';
 const DEEZER = 'https://api.deezer.com/search/artist';
 const LASTFM = 'https://ws.audioscrobbler.com/2.0/';
+const http = require('./http');
 
+// Delegates to the shared wrapper (C10) — per-host rate limiting, 429/
+// Retry-After retry and timeouts live there now.
 async function httpGet(url, headers = {}, timeoutMs = TIMEOUT_MS) {
-  const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    return await fetch(url, { headers: { 'User-Agent': UA, ...headers }, signal: ctrl.signal, redirect: 'follow' });
-  } finally { clearTimeout(t); }
+  return http.httpGet(url, { headers, timeoutMs });
 }
 
 // ---- image handling (no Pillow; magic bytes + ffmpeg conversion) ----

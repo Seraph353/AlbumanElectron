@@ -5,13 +5,13 @@ const path = require('path');
 const { appdataBase, log } = require('./util');
 const sources = require('./sources');
 const tags = require('./tags');
+const http = require('./http');
 
 const LRCLIB_BASE = 'https://lrclib.net';
 const LRCLIB_UA = 'Albuman/1.0 (https://github.com/local/albuman)';
 const GENIUS_BASE = 'https://genius.com';
 const GENIUS_SEARCH = 'https://genius.com/api/search/multi';
 const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
-const TIMEOUT_MS = 15000;
 
 const SYNC_LINE_RE = /^\s*(?:\[\d{1,2}:\d{2}(?:[.,]\d{1,3})?\])+/;
 function isSynced(text) {
@@ -166,14 +166,9 @@ function unmarkInstrumental(title, artist) {
 }
 
 // ---- HTTP ----
-async function httpGet(url, headers = {}, timeoutMs = TIMEOUT_MS) {
-  const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const res = await fetch(url, { headers, signal: ctrl.signal });
-    return res;
-  } finally { clearTimeout(t); }
-}
+// Fetches go through the shared wrapper (C10): timeouts, per-host rate
+// limiting with Retry-After retry, and a persistent query→result cache
+// (24 h TTL) so repeated lyric/art lookups don't re-hit the APIs.
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 function lrclibQueryUrl(base, title, artist, album) {
@@ -188,10 +183,13 @@ async function lrclibExact(base, meta) {
   if (!title || !artist || !album || duration == null) return null;
   const url = `${base.replace(/\/+$/, '')}/api/get?track_name=${encodeURIComponent(title)}&artist_name=${encodeURIComponent(artist)}&album_name=${encodeURIComponent(album)}&duration=${encodeURIComponent(String(duration))}`;
   try {
-    const res = await httpGet(url, { 'User-Agent': LRCLIB_UA });
-    if (res.status === 404) return null;
-    if (!res.ok) { log('Albuman.Lyrics', 'warn', `lrclib exact ${res.status}`); return null; }
-    const j = await res.json();
+    const r = await http.cachedJson(url, { headers: { 'User-Agent': LRCLIB_UA } });
+    if (r.res) {
+      if (r.res.status === 404) return null;
+      log('Albuman.Lyrics', 'warn', `lrclib exact ${r.res.status}`);
+      return null;
+    }
+    const j = r.json;
     if (!j || typeof j !== 'object' || Array.isArray(j)) return null;
     return mapLrclib(j, base, meta);
   } catch (e) { log('Albuman.Lyrics', 'warn', `lrclib exact failed: ${e.message}`); return null; }
@@ -204,10 +202,13 @@ async function lrclibSearch(base, meta) {
   if (album) q.set('album_name', album);
   const url = `${base.replace(/\/+$/, '')}/api/search?${q.toString()}`;
   try {
-    const res = await httpGet(url, { 'User-Agent': LRCLIB_UA });
-    if (res.status === 404) return null;
-    if (!res.ok) { log('Albuman.Lyrics', 'warn', `lrclib search ${res.status}`); return null; }
-    const j = await res.json();
+    const r = await http.cachedJson(url, { headers: { 'User-Agent': LRCLIB_UA } });
+    if (r.res) {
+      if (r.res.status === 404) return null;
+      log('Albuman.Lyrics', 'warn', `lrclib search ${r.res.status}`);
+      return null;
+    }
+    const j = r.json;
     if (!Array.isArray(j) || !j.length) return null;
     let best = null, bestScore = null;
     for (const c of j) {
@@ -273,11 +274,14 @@ async function geniusLookup(meta) {
   if (!q) return null;
   await sleep(500);
   try {
-    const res = await httpGet(`${GENIUS_SEARCH}?q=${encodeURIComponent(q)}`,
-      { 'User-Agent': BROWSER_UA, 'Accept-Language': 'en-US,en;q=0.9' });
-    if ([401, 403, 429].includes(res.status)) { log('Albuman.Lyrics', 'warn', `genius blocked ${res.status}`); return null; }
-    if (!res.ok) return null;
-    const j = await res.json();
+    const r = await http.cachedJson(`${GENIUS_SEARCH}?q=${encodeURIComponent(q)}`,
+      { headers: { 'User-Agent': BROWSER_UA, 'Accept-Language': 'en-US,en;q=0.9' } });
+    if (r.res) {
+      const st = r.res.status || 0;
+      if ([401, 403, 429].includes(st)) { log('Albuman.Lyrics', 'warn', `genius blocked ${st}`); return null; }
+      return null;
+    }
+    const j = r.json;
     const sections = (j && j.response && j.response.sections) || [];
     const wantA = normToken(meta.artist || '');
     const wantT = normToken(cleanTitle(meta.title) || meta.title || '');
@@ -313,9 +317,10 @@ async function geniusLookup(meta) {
 async function geniusScrape(pathSuffix, meta) {
   await sleep(500);
   try {
-    const res = await httpGet(`${GENIUS_BASE}${pathSuffix}`, { 'User-Agent': BROWSER_UA, 'Accept-Language': 'en-US,en;q=0.9' });
-    if (!res.ok) return null;
-    const html = await res.text();
+    const r = await http.cachedText(`${GENIUS_BASE}${pathSuffix}`,
+      { headers: { 'User-Agent': BROWSER_UA, 'Accept-Language': 'en-US,en;q=0.9' } });
+    if (r.res || !r.body) return null;
+    const html = r.body;
     // find div[data-lyrics-container="true"] blocks (no bs4; regex-based)
     const blocks = [...html.matchAll(/<div[^>]*data-lyrics-container="true"[^>]*>([\s\S]*?)<\/div>\s*<\/div>/gi)];
     const rawBlocks = blocks.length ? blocks.map(b => b[1])

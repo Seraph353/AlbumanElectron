@@ -92,6 +92,7 @@ const handlers = {
     .then(b => b ? b.toString('base64') : null),
   // Settings reset: deletes every flaccheck_cache-*.json (no paths).
   'flaccheck:resetCache': () => backend.flaccache.resetCheckCaches(),
+  'http:resetCache': () => backend.http.resetHttpCache(),
 
   'calibrate:run': (dirs, emit) => backend.calibrate.calibrate(dirs, (done, total, note) => emit({ done, total, note })),
   'calibrate:judge': (dir, emit) => backend.calibrate.judgeFolder(dir, (done, total, note) => emit({ done, total, note })),

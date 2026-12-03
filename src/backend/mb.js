@@ -4,10 +4,9 @@
 // access pattern: same User-Agent, timeouts, and the 1 req/s politeness
 // sleep between the search and the release lookup.
 const { log } = require('./util');
-const { httpGet } = require('./art');
+const { cachedJson } = require('./http');
 
 const MB = 'https://musicbrainz.org/ws/2';
-const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 // Pure mapping from a MusicBrainz release lookup
 // (/release/{id}?inc=recordings+artist-credits+labels+release-groups&fmt=json)
@@ -50,16 +49,16 @@ function mapRelease(j) {
 async function fetchAlbumMetadata(artist, album) {
   try {
     const q = `"${album}" AND artist:"${artist}"`;
-    const res = await httpGet(`${MB}/release?query=${encodeURIComponent(q)}&fmt=json&limit=5`);
-    if (!res.ok) return { ok: false, error: `musicbrainz search failed (${res.status})` };
-    const j = await res.json();
-    const releases = [...((j && j.releases) || [])].sort((a, b) => ((b.score | 0) - (a.score | 0)));
+    const search = await cachedJson(`${MB}/release?query=${encodeURIComponent(q)}&fmt=json&limit=5`);
+    if (search.res) return { ok: false, error: `musicbrainz search failed (${search.res.status})` };
+    const releases = [...((search.json && search.json.releases) || [])].sort((a, b) => ((b.score | 0) - (a.score | 0)));
     if (!releases.length || !releases[0].id) return { ok: false, error: 'no matching release' };
     const best = releases[0];
-    await sleep(1000); // MB rate limit: max 1 req/s
-    const detail = await httpGet(`${MB}/release/${best.id}?inc=recordings+artist-credits+labels+release-groups&fmt=json`);
-    if (!detail.ok) return { ok: false, error: `musicbrainz lookup failed (${detail.status})` };
-    const mapped = mapRelease(await detail.json());
+    // Per-host rate limiting (1 req/s for musicbrainz.org) lives in the
+    // shared http wrapper; the lookup result is cached for a day.
+    const detail = await cachedJson(`${MB}/release/${best.id}?inc=recordings+artist-credits+labels+release-groups&fmt=json`);
+    if (detail.res) return { ok: false, error: `musicbrainz lookup failed (${detail.res.status})` };
+    const mapped = mapRelease(detail.json);
     if (!mapped) return { ok: false, error: 'unusable release payload' };
     return { ok: true, score: best.score | 0, release: mapped };
   } catch (e) {

@@ -1206,6 +1206,10 @@ async function openSettings() {
       <button id="s-flacache-reset" class="btn danger-ghost mini">Reset FLAC check cache…</button>
       <span class="muted">cached results make re-checks fast — only new or changed files are re-probed; reset forces a full re-probe</span>
     </div>
+    <div class="row s-cache-row">
+      <button id="s-httpcache-reset" class="btn danger-ghost mini">Reset online lookup cache…</button>
+      <span class="muted">MusicBrainz / LRCLib / Genius results are cached for a day — reset forces fresh lookups</span>
+    </div>
     <div class="row"><button id="m-ok" class="primary">Save</button><button id="m-cancel">Cancel</button><span id="s-err" class="muted"></span></div>`);
   const err = m.querySelector('#s-err');
 
@@ -1285,9 +1289,18 @@ async function openSettings() {
       err.textContent = `could not reset the cache: ${String((e && e.message) || e)}`;
     }
   };
+  m.querySelector('#s-httpcache-reset').onclick = async () => {
+    if (!confirm('Discard the cached online lookup results (MusicBrainz, LRCLib, Genius)? The next fetches hit the APIs fresh.')) return;
+    try {
+      await api('http:resetCache');
+      err.textContent = 'online lookup cache reset';
+      status('Online lookup cache reset.');
+    } catch (e) {
+      err.textContent = `could not reset the cache: ${String((e && e.message) || e)}`;
+    }
+  };
   const syncAddForm = () => {
     const d = types[typeSel.value] || {};
-    urlInput.placeholder = d.url_label || 'https://…';
     m.querySelector('#s-chint').textContent = d.category === 'image'
       ? 'Image templates use {artist} and {album} placeholders (URL-encoded); the new source joins both art lists.'
       : 'LRCLib-compatible instances are queried like the built-in LRCLib; the new source joins the lyrics list.';

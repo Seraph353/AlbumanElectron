@@ -29,7 +29,10 @@ behavioural spec it implements is [BACKEND.md](docs/BACKEND.md).
   backup flow.
 - **Album & artist art**: fetch from MusicBrainz/Cover Art Archive, iTunes,
   Last.fm, Bandcamp, Wikipedia/Wikimedia, Deezer; extract from or embed into
-  audio files; per-source "choose mode".
+  audio files; per-source "choose mode". All online fetches (art, lyrics,
+  MusicBrainz) share one polite HTTP layer: per-host rate limiting
+  (1 req/s for MusicBrainz), `Retry-After` handling, and a day-long lookup
+  cache with a reset button in Settings.
 - **Lyrics**: LRCLib (synced + plain) and Genius scraping, `.lrc` sidecars,
   embedded USLT/SYLT lyrics, instrumental database, and a full
   embedded ↔ sidecar round-trip: copy `.lrc` → tags, copy tags → `.lrc`
@@ -152,6 +155,7 @@ stream-copies (never re-encodes) and verifies the result before publishing.
 | `settings.json` | last library root, source order + custom sources, choose mode, remux-backup option, worker-thread count, UI theme (written atomically) |
 | `library_cache-<hash>.json` | one scan cache per library root (version 4: global + per-album signatures) — each root reloads instantly between starts; a legacy single `library_cache.json` is migrated on first save |
 | `flaccheck_cache-<hash>.json` | one FLAC check result cache per scanned folder — re-checks only probe new or changed files (reset via Settings) |
+| `http_cache.json` | cached online lookup results (MusicBrainz, LRCLib, Genius — 24 h TTL, capped entries; reset via Settings) |
 | `instrumentals.json` | instrumental database (`artist|title` keys) |
 | `backups/` | pre-write file-copy backup sessions (5 kept) |
 | `albuman.log` | rotating log (1 MB × 3) |

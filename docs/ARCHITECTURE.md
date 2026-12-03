@@ -84,8 +84,10 @@ All channels return the same envelope: `{ok: true, result}` or
 | `src/backend/util.js` | 91 | Config dir, atomic `settings.json` (merge-safe), rotating log |
 | `src/backend/library.js` | 400 | Scan `<root>/<Artist>/<Album>/`, per-root cache v4, incremental rescan, canonical `.lrc` path |
 | `src/backend/tags.js` | 1191 | 22-field abstraction over 4 tag formats, ID3 splicer, backups |
-| `src/backend/lyrics.js` | 308 | `.lrc` sidecars, LRCLib/Genius chain, instrumental DB |
-| `src/backend/art.js` | 521 | Art sources, download/validate, extract/embed (mkdtemp for ffmpeg) |
+| `src/backend/http.js` | ~120 | Shared HTTP wrapper (C10): per-host rate limit + Retry-After retry, timeouts, persistent lookup cache (24 h TTL, 1000 entries) |
+| `src/backend/lyrics.js` | ~370 | `.lrc` sidecars, embedded↔sidecar round-trip, LRCLib/Genius chain, instrumental DB |
+| `src/backend/art.js` | ~525 | Art sources, download/validate, extract/embed (mkdtemp for ffmpeg); fetches route through `http.js` |
+| `src/backend/mb.js` | ~72 | MusicBrainz release search/lookup mapped to the tag vocabulary (cached via `http.js`) |
 | `src/backend/mb.js` | 71 | MusicBrainz release search/lookup mapped to the tag vocabulary |
 | `src/backend/sources.js` | 108 | Source registry; user order + custom sources from settings; `catalog()` feeds the Settings source manager |
 | `src/backend/repair.js` | 178 | ID3 TXXX/APIC repair on the splicer; read-only `scan_paths` drafts the fixes |
