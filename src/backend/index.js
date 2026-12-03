@@ -20,4 +20,5 @@ module.exports = {
   changes: require('./changes'),
   issues: require('./issues'),
   export: require('./export'),
+  duplicates: require('./duplicates'),
 };

@@ -265,6 +265,14 @@ handleWorker('art:validate');
 handleWorker('coverfix:scan');
 handleWorker('coverfix:fix');
 
+// Duplicates planner (C02): read-only report — the scan takes the
+// renderer's artists model plus the opened root (no file writes exist).
+handleWorker('duplicates:scan', (artists, root) => {
+  if (path.resolve(String(root)) !== getLibraryRoot()) throw new Error('root is not the opened library');
+  if (!Array.isArray(artists)) throw new Error('artists model required');
+  return [artists, root];
+});
+
 handleWorker('sources:ids');
 handleWorker('sources:resolve');
 handleWorker('sources:label');

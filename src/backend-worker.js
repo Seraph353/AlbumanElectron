@@ -66,6 +66,8 @@ const handlers = {
   'coverfix:scan': (pathsIn, emit) => backend.coverfix.scanEmbeds(pathsIn, { emit }),
   'coverfix:fix': (items, root, emit) => backend.coverfix.fixEmbeds(items, root, { emit }),
 
+  'duplicates:scan': (artists, root, emit) => backend.duplicates.scanDuplicates(artists, root, { emit }),
+
   'sources:ids': (cat) => backend.sources.sourceIds(cat),
   'sources:resolve': (cat) => backend.sources.resolveSources(cat),
   'sources:label': (id) => backend.sources.labelFor(id),

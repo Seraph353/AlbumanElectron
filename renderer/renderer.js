@@ -49,6 +49,9 @@ async function init() {
   if (rc) rc.onclick = () => refreshIssues();
   const ex = $('issues-export');
   if (ex) ex.onclick = openExport;
+  const dupes = $('issues-dupes');
+  if (dupes) dupes.onclick = openDuplicates;
+
 
   try { state.settings = await api('settings:get'); } catch { state.settings = {}; }
   applyTheme(state.settings.theme);
@@ -299,6 +302,42 @@ function findTrackByPath(p) {
   }
   return null;
 }
+// Duplicates planner (C02) — report-only: same-audio groups (FLAC
+// STREAMINFO MD5 from the check cache, MusicBrainz track ids) and weaker
+// "possible duplicate" hints, ranked by quality; album completeness.
+// Nothing is moved or written.
+async function openDuplicates() {
+  if (!state.root) return;
+  const m = modal(`<h3>Duplicates Report</h3><div id="m-out" class="muted">scanning (read-only)…</div>
+    <div id="m-rows" style="max-height:45vh;overflow:auto"></div>
+    <div class="row"><button id="m-cancel">Close</button></div><div id="m-err" class="status"></div>`);
+  m.querySelector('#m-cancel').onclick = closeModal;
+  const off = window.albuman.on('job:progress', (p) => {
+    if (p.channel === 'duplicates:scan') m.querySelector('#m-out').textContent = `scanning (read-only)… ${p.done}/${p.total}`;
+  });
+  let report;
+  try {
+    report = await api('duplicates:scan', state.artists, state.root).catch(() => null);
+  } finally { off(); }
+  if (!report) { m.querySelector('#m-out').textContent = 'scan failed'; return; }
+  m.querySelector('#m-out').textContent =
+    `${report.counts.same_audio} same-audio group(s), ${report.counts.possible} possible duplicate(s), ${report.counts.incomplete_albums} incomplete album(s) — report only, nothing is moved`;
+  const rows = [];
+  for (const g of report.groups) {
+    rows.push(`<div><b>${esc(g.kind)}</b> <span class="muted">(${g.count} copies)</span></div>`);
+    for (const t of g.tracks) {
+      rows.push(`<div class="row" style="justify-content:flex-start;gap:8px;margin-left:16px">${t.best ? '<span class="chip">best</span>' : '<span class="muted">copy</span>'}<code style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(t.album)} — ${esc(t.title)}</code><span class="muted">${esc(t.format)} · ${(t.size / 1048576).toFixed(1)} MB</span></div>`);
+    }
+  }
+  rows.push('<div style="margin-top:12px"><b>Album completeness</b></div>');
+  for (const a of report.albums) {
+    const badge = a.complete ? '<span class="muted">complete</span>'
+      : `<span style="border:1px solid currentColor;border-radius:8px;padding:0 6px">gaps${a.gaps.length ? ': ' + a.gaps.join(',') : ''}</span>`;
+    rows.push(`<div class="row" style="justify-content:flex-start;gap:8px"><code style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.artist)} — ${esc(a.album)}</code><span class="muted">${a.tracks} track(s)</span>${badge}${a.incomplete_tags ? `<span class="muted">${a.incomplete_tags} incomplete tag set(s)</span>` : ''}</div>`);
+  }
+  m.querySelector('#m-rows').innerHTML = rows.join('') || '<span class="muted">no duplicates found</span>';
+}
+
 // Export… (C21): issues or track lists as CSV (UTF-8 with BOM) or TXT.
 // The save path comes from the native dialog; the write channel refuses
 // anything else.

@@ -61,6 +61,12 @@ behavioural spec it implements is [BACKEND.md](docs/BACKEND.md).
   timestamps running past the audio's end.
 - **Exports**: the issue list and the whole-library track list export to
   CSV (UTF-8 with BOM for spreadsheets) or TXT via a native save dialog.
+- **Duplicates report** (read-only): same-audio groups found via the FLAC
+  STREAMINFO MD5 (served from the check cache — no re-probing) and
+  MusicBrainz track ids, plus weaker title+duration hints, each ranked by
+  quality (format/size/stream info) with the best copy marked; album
+  completeness (gappy 1..N numbering) is classified alongside. Nothing is
+  ever moved by the report.
 - **Backup browser**: every pre-write backup session is browsable with a
   per-track diff (identical / differs / missing since the backup), and any
   single track — or the whole album — can be restored from it; tag-write
