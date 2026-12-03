@@ -20,7 +20,9 @@ behavioural spec it implements is [BACKEND.md](docs/BACKEND.md).
 - **Tags**: 22-field vocabulary (title, artist, track/disc, album, dates,
   MusicBrainz ids, sort keys, …) across MP3 (ID3v2.3/2.4), FLAC/OGG/Opus
   (Vorbis), M4A/MP4 and WMA. Diff preview + confirmation before every write,
-  automatic file-copy backups, paste-block bulk edit.
+  automatic file-copy backups, paste-block bulk edit, and an embedded-picture
+  type editor that relabels an MP3 cover (front/back/artist/…, the 22 ID3
+  types) without touching the image bytes or any other frame.
 - **MusicBrainz album fill**: search the release database and offer the
   matched release's album fields, track titles/numbers and MB ids as a
   reviewable tag-fill plan that commits through the same diff/confirm/

@@ -957,16 +957,76 @@ function openClearField() {
     closeModal();
   };
 }
-function openPictureType() {
-  const m = modal(`<h3>Artwork Type</h3><select id="m-t">${[...Array(22).keys()].map(i => `<option value="${i}">${i}</option>`).join('')}</select><div class="row"><button id="m-ok" class="primary">Apply to selection</button><button id="m-cancel">Cancel</button></div><div id="m-err" class="status"></div>`);
+// ID3v2 APIC picture types (BACKEND.md §4.5), used by the Artwork Type
+// editor and the embedded-cover scan.
+const PICTURE_TYPES = [
+  'Other', "32x32 pixels 'file icon'", 'Other file icon', 'Front cover',
+  'Back cover', 'Leaflet page', 'Media', 'Lead artist / lead performer / soloist',
+  'Artist / performer', 'Conductor', 'Band / orchestra', 'Composer',
+  'Lyricist / text writer', 'Recording location', 'During recording',
+  'During performance', 'Movie / screen capture', 'A bright coloured fish',
+  'Illustration', 'Band / artist logotype', 'Publisher / studio logotype',
+  'Front cover (label defined)',
+];
+function pictureTypeOptions(current) {
+  return PICTURE_TYPES.map((label, i) =>
+    `<option value="${i}"${i === current ? ' selected' : ''}>${i} — ${esc(label)}</option>`).join('');
+}
+// Artwork Type editor (C15): one row per embedded picture across the
+// selected tracks, each with the named ID3 type dropdown. Only pictures
+// the user actually changed are written, and only that picture's type
+// byte flips — the other frames are preserved by tags:setPictureType.
+async function openPictureType() {
+  const tracks = selectedTagTracks();
+  if (!tracks.length) return;
+  const rows = [];
+  for (const t of tracks) {
+    const info = t.tags || await api('tags:read', t.path).catch(() => null);
+    const backend = (info && info.backend) || null;
+    const pics = (info && info.pictures) || [];
+    if (!pics.length) { rows.push(`<div class="m-track"><b>${esc(t.title)}</b> <span class="muted">— no embedded artwork${backend === 'mp4' ? ' (MP4 types not editable)' : ''}</span></div>`); continue; }
+    const canEdit = backend === 'id3';
+    const sel = pics.map((p, i) => canEdit
+      ? `<select data-path="${esc(t.path)}" data-index="${i}" data-orig="${Number(p.type) || 0}">${pictureTypeOptions(p.type)}</select>`
+      : `<span class="muted">${esc(p.label || 'front cover')} — not editable</span>`).join(' ');
+    rows.push(`<div class="m-track"><b>${esc(t.title)}</b> <span class="muted">[${esc(backend || 'no-tag')}]</span><div class="m-pics">${sel}</div></div>`);
+  }
+  const m = modal(`<h3>Artwork Type</h3><p class="muted">Change the ID3 picture type of an embedded image without touching the image itself or any other frame.</p>${rows.join('')}<div class="row"><button id="m-ok" class="primary">Apply</button><button id="m-cancel">Cancel</button></div><div id="m-err" class="status"></div>`);
   m.querySelector('#m-cancel').onclick = closeModal;
   m.querySelector('#m-ok').onclick = async () => {
-    const t = Number(m.querySelector('#m-t').value);
-    for (const tr of selectedTagTracks()) {
-      const [ok, reason] = await api('tags:setPictureType', tr.path, t, 0);
-      if (!ok) m.querySelector('#m-err').textContent = reason;
+    const jobs = new Map(); // path -> [{index, type}]
+    for (const s of [...m.querySelectorAll('select[data-path]')]) {
+      const type = Number(s.value);
+      const cur = Number(s.dataset.orig);
+      if (cur !== type) {
+        const p = s.dataset.path, i = Number(s.dataset.index);
+        if (!jobs.has(p)) jobs.set(p, []);
+        jobs.get(p).push({ index: i, type });
+      }
     }
-    closeModal(); refreshTagsTab();
+    if (!jobs.size) { closeModal(); return; }
+    if (!confirm(`Change picture type on ${jobs.size} file(s)?`)) return;
+    const err = m.querySelector('#m-err');
+    await api('tags:backup', [...jobs.keys()], state.root).catch(() => {});
+    let n = 0;
+    for (const [p, list] of jobs) {
+      for (const { index, type } of list) {
+        const [ok, reason] = await api('tags:setPictureType', p, type, index).catch(() => [false, 'failed']);
+        if (!ok) err.textContent = `${p}: ${reason}`;
+        else n++;
+      }
+      const fresh = await api('library:reloadTrack', p).catch(() => null);
+      if (fresh && state.curAlbum) {
+        const t = (state.curAlbum.tracks || []).find(x => x.path === p);
+        if (t) Object.assign(t, fresh);
+      }
+    }
+    try {
+      const sig = await api('library:signature', state.root);
+      await api('library:saveCache', state.root, state.artists, sig);
+    } catch {}
+    closeModal(); refreshTagsTab(); renderTree();
+    status(`picture type updated on ${n} image(s)`);
   };
 }
 function openLyricsInTags() {
