@@ -772,6 +772,25 @@ if the trimmed line starts with `[`, strip all leading timestamp groups and
 trim again; skip if now empty; join survivors with `\n`. Non-`[` lines are kept
 as-is (trimmed).
 
+Embedded ↔ sidecar round-trip (Electron port, C07): the sidecar path for
+every operation comes from `lrc_path_for` — never re-derived by callers.
+`max_lrc_timestamp_ms(text)` → highest `[M:SS.f]` stamp in ms (null when
+none); `overrun_ms(text, duration)` → highest stamp minus the track
+duration in ms (null without stamps or duration); a synced text whose
+stamps run more than 5 s past the audio is flagged as drift.
+`embedded_lyrics_info(path)` reads via the tags module (`read_info`) and
+reports `{ok, backend, has_lyrics, text, synced, duration, overrun_ms,
+drift}`. `plan_embedded_export(path)` → `{blocked, needs_overwrite,
+identical, sidecar_exists, sidecar_synced, lrc_path, …}`: blocked when the
+file is untaggable or has no embedded lyrics, when the sidecar already
+matches, or when the sidecar is synced but the embedded text is plain
+(refuses to downgrade); a differing sidecar sets `needs_overwrite`.
+`export_embedded_to_lrc(path, {overwrite})` writes the embedded text into
+the sidecar (`ok, reason, wrote, lrc_path`); without `overwrite: true` a
+differing existing sidecar is never touched. The Electron renderer drives
+this through `lyrics:embeddedInfo` / `lyrics:planExport` /
+`lyrics:exportFromTags` (trust-checked paths).
+
 Records: `TrackMeta{title, artist, album, duration_seconds}` (any may be
 null); `LyricResult{text, status, source, url}` where status is one of `ok`
 (lyrics found), `instrumental` (no lyrics — track is instrumental), `not-found`.

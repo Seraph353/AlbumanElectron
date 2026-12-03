@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { appdataBase, log } = require('./util');
 const sources = require('./sources');
+const tags = require('./tags');
 
 const LRCLIB_BASE = 'https://lrclib.net';
 const LRCLIB_UA = 'Albuman/1.0 (https://github.com/local/albuman)';
@@ -40,6 +41,86 @@ function readLrc(p) {
 function writeLrc(p, text) {
   try { fs.writeFileSync(String(p), String(text == null ? '' : text), 'utf8'); return true; }
   catch (e) { log('Albuman.Lyrics', 'warn', `lrc write failed ${p}: ${e.message}`); return false; }
+}
+
+// ---- embedded ↔ sidecar round-trip (C07) ----
+// The missing "tags → .lrc" direction of the Python original's Lyrics-in-Tags
+// action, plus a sync-quality check. The sidecar path always comes from
+// library.lrcPathFor() — never re-derived here or in the renderer (B10).
+const TIMESTAMP_RE = /\[(\d{1,3}):(\d{2})(?:[.,](\d{1,3}))?\]/g;
+// Highest LRC timestamp in the text, in ms (null when none)
+function maxLrcTimestampMs(text) {
+  let max = null;
+  for (const m of String(text || '').matchAll(TIMESTAMP_RE)) {
+    const frac = m[3] ? Number(`0.${m[3]}`) * 1000 : 0;
+    const ms = Number(m[1]) * 60000 + Number(m[2]) * 1000 + frac;
+    if (max == null || ms > max) max = ms;
+  }
+  return max;
+}
+// Sync-drift check (Q10): synced lyrics that run more than 5s past the
+// audio duration suggest a mistimed offset (lead-in/out slack allowed).
+const OVERRUN_TOLERANCE_MS = 5000;
+function overrunMs(text, durationSec) {
+  if (durationSec == null) return null;
+  const max = maxLrcTimestampMs(text);
+  if (max == null) return null;
+  return Math.round(max - Number(durationSec) * 1000);
+}
+
+async function embeddedLyricsInfo(filePath) {
+  const info = await tags.readInfo(filePath);
+  const text = (info && info.lyrics != null) ? String(info.lyrics) : null;
+  const has = !!(text && text.trim());
+  const base = {
+    ok: !!(info && info.backend),
+    backend: info ? info.backend : null,
+    hasLyrics: has, text: has ? text : null,
+    synced: !!(info && info.lyrics_synced),
+    duration: info ? info.duration : null,
+    error: info ? info.error : null,
+  };
+  if (!has) return base;
+  const overrun = overrunMs(text, base.duration);
+  return { ...base, overrun_ms: overrun, drift: overrun != null && overrun > OVERRUN_TOLERANCE_MS };
+}
+
+// Preview what an export would do. Never writes.
+async function planEmbeddedExport(filePath) {
+  const emb = await embeddedLyricsInfo(filePath);
+  const lrcPath = require('./library').lrcPathFor(filePath);
+  const existing = readLrc(lrcPath);
+  const existingTrimmed = (existing && existing.trim()) || '';
+  const embTrimmed = (emb.text && emb.text.trim()) || '';
+  const plan = {
+    ok: emb.ok, backend: emb.backend, hasLyrics: emb.hasLyrics,
+    synced: emb.synced, overrun_ms: emb.overrun_ms ?? null, drift: !!emb.drift,
+    error: emb.error || null, lrcPath, text: emb.text || null,
+    sidecarExists: !!existingTrimmed,
+    sidecarSynced: existingTrimmed ? isSynced(existingTrimmed) : null,
+    identical: !!existingTrimmed && existingTrimmed === embTrimmed,
+    needsOverwrite: false,
+    blocked: null,
+  };
+  if (!emb.ok) plan.blocked = plan.error || 'file is not taggable';
+  else if (!emb.hasLyrics) plan.blocked = 'no embedded lyrics';
+  else if (plan.identical) plan.blocked = 'sidecar already matches the embedded lyrics';
+  else if (plan.sidecarExists && plan.sidecarSynced && !emb.synced)
+    plan.blocked = 'sidecar is synced but the embedded lyrics are plain — refusing to downgrade';
+  else plan.needsOverwrite = !!plan.sidecarExists;
+  return plan;
+}
+
+// Perform the export previewed by planEmbeddedExport. overwrite=true is
+// required when a differing sidecar already exists (the renderer confirms).
+async function exportEmbeddedToLrc(filePath, { overwrite = false } = {}) {
+  const plan = await planEmbeddedExport(filePath);
+  if (plan.blocked) return { ok: false, reason: plan.blocked, lrcPath: plan.lrcPath, wrote: false };
+  if (plan.needsOverwrite && !overwrite) {
+    return { ok: false, reason: 'sidecar exists and differs; overwrite not confirmed', lrcPath: plan.lrcPath, wrote: false };
+  }
+  const ok = writeLrc(plan.lrcPath, plan.text.trim() + '\n');
+  return { ok, reason: ok ? 'ok' : 'sidecar write failed', lrcPath: plan.lrcPath, wrote: ok, synced: plan.synced };
 }
 
 // ---- instrumental DB ----
@@ -303,6 +384,7 @@ async function fetchLyricsText(meta, allowScraping = true) {
 module.exports = {
   LRCLIB_BASE, GENIUS_BASE,
   isSynced, toPlain, readLrc, writeLrc,
+  maxLrcTimestampMs, overrunMs, embeddedLyricsInfo, planEmbeddedExport, exportEmbeddedToLrc,
   instrumentalKey, instrumentalSet, isInstrumental, markInstrumental, unmarkInstrumental,
   fetchLyricsText, cleanTitle, looksLikeInstrumental,
 };

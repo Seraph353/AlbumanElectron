@@ -7,6 +7,7 @@ const channels = [
   'tags:writeLyrics', 'tags:setPictureType',
   'lyrics:fetch', 'lyrics:lrcPath', 'lyrics:readLrc', 'lyrics:writeLrc', 'lyrics:isSynced', 'lyrics:toPlain',
   'lyrics:markInstr', 'lyrics:unmarkInstr', 'lyrics:isInstr',
+  'lyrics:embeddedInfo', 'lyrics:planExport', 'lyrics:exportFromTags',
   'art:fetchAlbum', 'art:fetchArtist', 'art:albumChoices', 'art:artistChoices',
   'art:writeFile', 'art:extract', 'art:embed', 'art:validate',
   'sources:ids', 'sources:resolve', 'sources:label', 'sources:catalog',

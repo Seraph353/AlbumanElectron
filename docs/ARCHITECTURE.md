@@ -64,7 +64,7 @@ handed out via native dialogs. Main enforces, *before* forwarding:
 | `fs:readImageB64` | library root or dialog paths only; image magic bytes; 64 MB cap |
 | `fs:deleteFile` | library root only; `.lrc`/image extensions only |
 | `art:writeFile` | base name ∈ {`folder`,`artist`}; folder in root |
-| `art:fetchAlbum`/`fetchArtist`, `lyrics:lrcPath`/`readLrc`/`writeLrc`, `changes:*`, `library:renameArtist` | path inside library root |
+| `art:fetchAlbum`/`fetchArtist`, `lyrics:lrcPath`/`readLrc`/`writeLrc`/`embeddedInfo`/`planExport`/`exportFromTags`, `changes:*`, `library:renameArtist` | path inside library root |
 | `shell:open` | folders inside the library only |
 | `shell:openExternal` | `http(s)` URLs only |
 | `tags:*`, `art:extract`/`embed`, `flaccheck:*`, `remux:*` | unrestricted by design — core function channels that only ever receive model paths |

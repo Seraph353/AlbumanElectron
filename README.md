@@ -31,7 +31,11 @@ behavioural spec it implements is [BACKEND.md](docs/BACKEND.md).
   Last.fm, Bandcamp, Wikipedia/Wikimedia, Deezer; extract from or embed into
   audio files; per-source "choose mode".
 - **Lyrics**: LRCLib (synced + plain) and Genius scraping, `.lrc` sidecars,
-  embedded USLT/SYLT lyrics, instrumental database.
+  embedded USLT/SYLT lyrics, instrumental database, and a full
+  embedded ↔ sidecar round-trip: copy `.lrc` → tags, copy tags → `.lrc`
+  (previewed per track, refuses to overwrite an unconfirmed sidecar or
+  downgrade a synced one), plus a sync-drift check that flags embedded
+  timestamps running past the audio's end.
 - **Settings**: lyrics/art sources managed as ordered checkbox lists with
   human labels (no hand-typed internal ids), custom LRCLib-compatible
   instances and image URL templates, choose mode, remux-backup option,

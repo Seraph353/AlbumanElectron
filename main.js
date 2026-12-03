@@ -234,6 +234,12 @@ handleWorker('lyrics:toPlain');
 handleWorker('lyrics:markInstr');
 handleWorker('lyrics:unmarkInstr');
 handleWorker('lyrics:isInstr');
+// Embedded↔sidecar round-trip (C07): reads embedded lyrics and writes the
+// .lrc sidecar (path always from library.lrcPathFor). All three take a
+// library path — trust-checked.
+handleWorker('lyrics:embeddedInfo', (p) => [requireUnderRoot(p)]);
+handleWorker('lyrics:planExport', (p) => [requireUnderRoot(p)]);
+handleWorker('lyrics:exportFromTags', (p, overwrite) => [requireUnderRoot(p), overwrite]);
 
 handleWorker('art:fetchAlbum', (folder, artist, album, overwrite) => [requireUnderRoot(folder), artist, album, overwrite]);
 handleWorker('art:fetchArtist', (folder, artist, overwrite) => [requireUnderRoot(folder), artist, overwrite]);

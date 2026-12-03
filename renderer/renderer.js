@@ -1040,10 +1040,61 @@ function openLyricsInTags() {
     }
     closeModal(); refreshTagsTab();
   };
-  m.querySelector('#m-from').onclick = async () => { m.querySelector('#m-err').textContent = 'embedded-lyrics export uses the Tags read view (see track tags.lyrics)'; };
+  m.querySelector('#m-from').onclick = () => openEmbeddedExport();
   m.querySelector('#m-clear').onclick = async () => {
     for (const t of (selectedTagTracks())) await api('tags:writeLyrics', t.path, '', null);
     closeModal(); refreshTagsTab();
+  };
+}
+// Embedded → .lrc export (C07): per-track preview of what would be written
+// (sidecar path from lyrics:lrcPath, synced status, sync-drift flag), then
+// a confirmed write. An existing differing sidecar needs an explicit
+// overwrite; a synced sidecar is never downgraded to plain text.
+async function openEmbeddedExport() {
+  const tracks = selectedTagTracks();
+  if (!tracks.length) return;
+  const plans = [];
+  for (const t of tracks) {
+    const plan = await api('lyrics:planExport', t.path).catch(() => null);
+    plans.push({ t, plan });
+  }
+  const exportable = plans.filter(p => p.plan && !p.plan.blocked);
+  if (!exportable.length) {
+    const m = modal(`<h3>Copy tags → .lrc</h3><div>${plans.map(p => `<div>${esc(p.t.title)} — <span class="muted">${esc((p.plan && p.plan.blocked) || 'unreadable')}</span></div>`).join('')}</div><div class="row"><button id="m-cancel">Close</button></div>`);
+    m.querySelector('#m-cancel').onclick = closeModal;
+    return;
+  }
+  const rows = exportable.map(({ t, plan }) => {
+    const flags = [
+      plan.synced ? 'synced' : 'plain',
+      plan.sidecarExists ? (plan.needsOverwrite ? 'sidecar differs — will overwrite' : 'sidecar exists') : 'new sidecar',
+      plan.drift ? `drift: runs ${Math.round(plan.overrun_ms / 1000)}s past the track end` : null,
+    ].filter(Boolean).join(' · ');
+    return `<div>${esc(t.title)} → <code>${esc(plan.lrcPath.split('/').pop())}</code> <span class="muted">${esc(flags)}</span></div>`;
+  }).join('');
+  const nOver = exportable.filter(p => p.plan.needsOverwrite).length;
+  const m = modal(`<h3>Copy tags → .lrc</h3><p class="muted">Writes the embedded lyrics into the .lrc sidecar.</p><div>${rows}</div><div class="row"><button id="m-ok" class="primary">Export ${exportable.length} track(s)${nOver ? ` (${nOver} overwrite)` : ''}</button><button id="m-cancel">Cancel</button></div><div id="m-err" class="status"></div>`);
+  m.querySelector('#m-cancel').onclick = closeModal;
+  m.querySelector('#m-ok').onclick = async () => {
+    let n = 0; const fails = [];
+    for (const { t } of exportable) {
+      const r = await api('lyrics:exportFromTags', t.path, true).catch(() => ({ ok: false, reason: 'failed' }));
+      if (r.ok) n++;
+      else fails.push(`${t.title}: ${r.reason}`);
+    }
+    for (const t of exportable.map(p => p.t)) {
+      const fresh = await api('library:reloadTrack', t.path).catch(() => null);
+      if (fresh && state.curAlbum) {
+        const x = (state.curAlbum.tracks || []).find(y => y.path === t.path);
+        if (x) Object.assign(x, fresh);
+      }
+    }
+    try {
+      const sig = await api('library:signature', state.root);
+      await api('library:saveCache', state.root, state.artists, sig);
+    } catch {}
+    closeModal(); refreshLyricsTab(); refreshTagsTab(); renderTree();
+    $('lyrics-status').textContent = `exported ${n} sidecar(s)${fails.length ? ' — ' + fails.join('; ') : ''}`;
   };
 }
 async function openRestore() {

@@ -46,6 +46,9 @@ const handlers = {
   'lyrics:markInstr': (t, a) => backend.lyrics.markInstrumental(t, a),
   'lyrics:unmarkInstr': (t, a) => backend.lyrics.unmarkInstrumental(t, a),
   'lyrics:isInstr': (t, a) => backend.lyrics.isInstrumental(t, a),
+  'lyrics:embeddedInfo': (p) => backend.lyrics.embeddedLyricsInfo(p),
+  'lyrics:planExport': (p) => backend.lyrics.planEmbeddedExport(p),
+  'lyrics:exportFromTags': (p, overwrite) => backend.lyrics.exportEmbeddedToLrc(p, { overwrite: !!overwrite }),
 
   'art:fetchAlbum': (folder, artist, album, overwrite) => backend.art.fetchAlbumArt(folder, artist, album, overwrite),
   'art:fetchArtist': (folder, artist, overwrite) => backend.art.fetchArtistArt(folder, artist, overwrite),
