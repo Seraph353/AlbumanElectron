@@ -67,7 +67,7 @@ handed out via native dialogs. Main enforces, *before* forwarding:
 | `art:fetchAlbum`/`fetchArtist`, `lyrics:lrcPath`/`readLrc`/`writeLrc`/`embeddedInfo`/`planExport`/`exportFromTags`, `changes:*`, `library:renameArtist` | path inside library root |
 | `shell:open` | folders inside the library only |
 | `shell:openExternal` | `http(s)` URLs only |
-| `tags:*`, `art:extract`/`embed`, `flaccheck:*`, `remux:*` | unrestricted by design — core function channels that only ever receive model paths |
+| `tags:*`, `art:extract`/`embed`, `flaccheck:*`, `remux:*` | unrestricted by design — core function channels that only ever receive model paths (exception: `tags:browser` takes no paths at all — read-only over the app's own backup dir) |
 | `calibrate:run`/`judge`/`learn` | corpus folders from the library root or native dialogs only; `calibrate:save`/`reset` take no paths |
 | `rename:plan`/`apply`/`undo` | every from/to path inside the library root; undo sessions are re-loaded from the on-disk log (the renderer only names a timestamp) and re-validated |
 

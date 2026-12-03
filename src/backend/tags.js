@@ -1149,6 +1149,44 @@ function pruneBackups(keep = 5) {
     }
   } catch {}
 }
+// sha1 of a file, for backup-vs-current comparison in the browser
+function fileSha1(p) {
+  try { return crypto.createHash('sha1').update(fs.readFileSync(String(p))).digest('hex'); }
+  catch { return null; }
+}
+// Backup browser (C03): every session with its per-file old→new detail.
+// status per file: 'missing' (original gone), 'differs', 'identical'.
+function backupBrowse() {
+  const dir = backupDir();
+  const sessions = backupSessions().map((name) => {
+    const sessionPath = path.join(dir, name);
+    const manifest = readManifest(sessionPath);
+    const files = [];
+    for (const [rel, orig] of Object.entries(manifest)) {
+      const backupCopy = path.join(sessionPath, rel);
+      const st = (() => { try { return fs.statSync(String(orig)); } catch { return null; } })();
+      const bkp = (() => { try { return fs.statSync(backupCopy); } catch { return null; } })();
+      let status;
+      if (!st || !st.isFile()) status = 'missing';
+      else if (!bkp || st.size !== bkp.size || fileSha1(orig) !== fileSha1(backupCopy)) status = 'differs';
+      else status = 'identical';
+      files.push({
+        rel, original: String(orig),
+        status,
+        current_size: st ? st.size : null,
+        backup_size: bkp ? bkp.size : null,
+        backup_mtime: bkp ? bkp.mtimeMs : null,
+      });
+    }
+    files.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
+    return { name, ts: `${name.slice(0, 4)}-${name.slice(4, 6)}-${name.slice(6, 8)} ${name.slice(9, 11)}:${name.slice(11, 13)}:${name.slice(13, 15)}`, files, counts: {
+      missing: files.filter(f => f.status === 'missing').length,
+      differs: files.filter(f => f.status === 'differs').length,
+      identical: files.filter(f => f.status === 'identical').length,
+    } };
+  });
+  return { dir, sessions };
+}
 function completeness(tracks) {
   const per = {};
   for (const k of REQUIRED_KEYS) per[k] = 0;
@@ -1178,7 +1216,7 @@ module.exports = {
   parseLrcTimes, lrcFromTimes, hasTimestamp,
   readInfo, writeTags, writeLyrics, setPictureType,
   planChanges, formatDiff, parsePasteBlock,
-  backupDir, backupFiles, readManifest, sessionFileCount, backupSessions,
+  backupDir, backupFiles, readManifest, sessionFileCount, backupSessions, backupBrowse,
   latestBackup, findBackedUp, restoreFiles, pruneBackups, completeness,
   // ID3 frame splicer (shared with repair.js)
   id3bin: {

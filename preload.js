@@ -3,7 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 const channels = [
   'library:scan', 'library:signature', 'library:loadCache', 'library:saveCache', 'library:reloadTrack', 'library:renameArtist',
   'tags:read', 'tags:write', 'tags:validate', 'tags:plan', 'tags:parsePaste',
-  'tags:backup', 'tags:restore', 'tags:sessions', 'tags:readManifest',
+  'tags:backup', 'tags:restore', 'tags:sessions', 'tags:readManifest', 'tags:browser',
   'tags:writeLyrics', 'tags:setPictureType',
   'lyrics:fetch', 'lyrics:lrcPath', 'lyrics:readLrc', 'lyrics:writeLrc', 'lyrics:isSynced', 'lyrics:toPlain',
   'lyrics:markInstr', 'lyrics:unmarkInstr', 'lyrics:isInstr',

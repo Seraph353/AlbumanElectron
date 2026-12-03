@@ -226,6 +226,9 @@ handleWorker('tags:backup');
 handleWorker('tags:restore');
 handleWorker('tags:sessions');
 handleWorker('tags:readManifest');
+// Backup browser (C03): read-only over the app's own backup dir — no
+// paths from the renderer, no trust rule.
+handleWorker('tags:browser');
 handleWorker('tags:writeLyrics');
 handleWorker('tags:setPictureType');
 

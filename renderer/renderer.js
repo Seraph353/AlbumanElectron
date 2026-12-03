@@ -1165,15 +1165,49 @@ async function openEmbeddedExport() {
     $('lyrics-status').textContent = `exported ${n} sidecar(s)${fails.length ? ' — ' + fails.join('; ') : ''}`;
   };
 }
+// Backup/undo browser (C03): every session with a per-track diff
+// (missing / differs / identical), per-track restore and restore-all.
+// Restore goes through the existing trust-checked tags:restore path.
 async function openRestore() {
-  const sessions = await api('tags:sessions');
-  const m = modal(`<h3>Restore Backup</h3><select id="m-s">${sessions.map(s => `<option>${esc(s)}</option>`).join('') || '<option value="">(none)</option>'}</select><div class="row"><button id="m-ok" class="primary">Restore album files</button><button id="m-cancel">Cancel</button></div><div id="m-err" class="status"></div>`);
+  const browse = await api('tags:browser').catch(() => ({ sessions: [] }));
+  const sessions = browse.sessions || [];
+  if (!sessions.length) {
+    const m = modal('<h3>Restore Backup</h3><p class="muted">no backup sessions found — backups are created automatically before every tag write</p><div class="row"><button id="m-cancel">Close</button></div>');
+    m.querySelector('#m-cancel').onclick = closeModal;
+    return;
+  }
+  const statusBadge = (s) => s === 'missing' ? '<span class="danger-ghost" style="border:1px solid currentColor;border-radius:8px;padding:0 6px">missing</span>'
+    : s === 'differs' ? '<span style="border:1px solid currentColor;border-radius:8px;padding:0 6px">differs</span>'
+    : '<span class="muted">identical</span>';
+  const m = modal(`<h3>Restore Backup</h3>
+    <div class="row"><select id="m-s" style="flex:1">${sessions.map(s => `<option value="${esc(s.name)}">${esc(s.ts)} — ${s.files.length} file(s)${s.counts.differs ? `, ${s.counts.differs} changed since` : ''}${s.counts.missing ? `, ${s.counts.missing} missing` : ''}</option>`).join('')}</select></div>
+    <div id="m-rows" class="m-pics" style="max-height:45vh;overflow:auto"></div>
+    <div class="row"><button id="m-all" class="primary">Restore album files</button><button id="m-cancel">Close</button></div>
+    <div id="m-err" class="status"></div>`);
   m.querySelector('#m-cancel').onclick = closeModal;
-  m.querySelector('#m-ok').onclick = async () => {
-    const s = m.querySelector('#m-s').value;
-    if (!s) return;
+  const rowsBox = m.querySelector('#m-rows');
+  const renderRows = () => {
+    const s = sessions.find(x => x.name === m.querySelector('#m-s').value) || sessions[0];
+    rowsBox.innerHTML = s.files.map((f, i) =>
+      `<div class="row" style="justify-content:flex-start;gap:8px"><code style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis">${esc(f.rel)}</code> ${statusBadge(f.status)} <button class="btn mini" data-restore="${i}" ${f.status === 'identical' ? 'disabled' : ''}>Restore</button></div>`).join('')
+      || '<span class="muted">empty session</span>';
+    for (const btn of [...rowsBox.querySelectorAll('button[data-restore]')]) {
+      btn.onclick = async () => {
+        const f = s.files[Number(btn.dataset.restore)];
+        const cur = (state.curAlbum.tracks || []).find(t => t.path === f.original) || null;
+        const targets = cur ? [cur.path] : [f.original];
+        const [n, errors] = await api('tags:restore', targets, state.root, s.name).catch(() => [0, ['failed']]);
+        m.querySelector('#m-err').textContent = `restored ${n}${errors.length ? ' — ' + errors.join('; ') : ''}`;
+        if (n) { refreshTagsTab(); refreshLyricsTab(); }
+      };
+    }
+  };
+  m.querySelector('#m-s').onchange = renderRows;
+  renderRows();
+  m.querySelector('#m-all').onclick = async () => {
+    const s = sessions.find(x => x.name === m.querySelector('#m-s').value) || sessions[0];
     const paths = (state.curAlbum.tracks || []).map(t => t.path);
-    const [n, errors] = await api('tags:restore', paths, state.root, s).catch(() => [0, ['failed']]);
+    const [n, errors] = await api('tags:restore', paths, state.root, s.name).catch(() => [0, ['failed']]);
     m.querySelector('#m-err').textContent = `restored ${n}; ${errors.join('; ')}`;
     refreshTagsTab();
   };

@@ -43,6 +43,10 @@ behavioural spec it implements is [BACKEND.md](docs/BACKEND.md).
   (previewed per track, refuses to overwrite an unconfirmed sidecar or
   downgrade a synced one), plus a sync-drift check that flags embedded
   timestamps running past the audio's end.
+- **Backup browser**: every pre-write backup session is browsable with a
+  per-track diff (identical / differs / missing since the backup), and any
+  single track — or the whole album — can be restored from it; tag-write
+  batches made by **Rename from Tags** have their own per-session undo.
 - **Settings**: lyrics/art sources managed as ordered checkbox lists with
   human labels (no hand-typed internal ids), custom LRCLib-compatible
   instances and image URL templates, choose mode, remux-backup option,

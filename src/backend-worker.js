@@ -34,6 +34,7 @@ const handlers = {
   'tags:restore': (paths, root, session) => backend.tags.restoreFiles(paths, root, session),
   'tags:sessions': () => backend.tags.backupSessions(),
   'tags:readManifest': (s) => backend.tags.readManifest(s),
+  'tags:browser': () => backend.tags.backupBrowse(),
   'tags:writeLyrics': (p, text, synced) => backend.tags.writeLyrics(p, text, synced),
   'tags:setPictureType': (p, t, i) => backend.tags.setPictureType(p, t, i),
 
