@@ -647,9 +647,14 @@ function openFull() {
     const hit = findTrackByPath(s.current.path);
     if (hit) cardArt($p('p-full-art'), hit.album.art_file);
   }
-  renderFullQueue(playerEngine.snapshot().queue);
-  vizStart();
-  loadFullLyrics();
+  // queue DOM rebuild, lyrics fetch and the visualizer loop wait for the
+  // slide so the animation gets clean frames (fixes mid-slide stutter)
+  setTimeout(() => {
+    if (!pFullOpen) return;
+    renderFullQueue(playerEngine.snapshot().queue);
+    vizStart();
+    loadFullLyrics();
+  }, 300);
 }
 function closeFull() {
   if (!pFullOpen) return;

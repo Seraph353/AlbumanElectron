@@ -759,7 +759,9 @@ body[data-mode="player"] #app { display: none; }
 .pnav.active { background: var(--row-sel-2); color: var(--fg); }
 .p-nav-footer { margin-top: auto; }
 
-#p-content { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; }
+/* clip the fullscreen slide to the content area so the pane rises from
+   behind the player bar instead of over it */
+#p-content { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; overflow: hidden; }
 #p-main { flex: 1; overflow: auto; padding: 22px 26px 30px; }
 .pview { display: none; }
 .pview.active { display: block; animation: pview-in .18s ease; }
@@ -903,17 +905,23 @@ body[data-pfull="1"] #p-nav { display: none; }
 /* fullscreen player: slides up from the bottom over the browse pane
    (YTM-style). While the slide runs, .pfull-anim keeps the browse pane
    and nav visible beneath it so the reveal shows real content. */
-body[data-pfull="1"] #p-full { display: flex; animation: pfull-in .3s cubic-bezier(.3,.7,.25,1); }
+body[data-pfull="1"] #p-full {
+  display: flex;
+  /* promote to its own compositor layer from the first frame so the
+     slide never runs on the janky main thread */
+  will-change: transform;
+  animation: pfull-in .3s cubic-bezier(.3,.7,.25,1);
+}
 body[data-pfull="1"].pfull-anim #p-main { display: block; }
 body[data-pfull="1"].pfull-anim #p-nav { display: flex; }
 #p-full.closing { animation: pfull-out .24s ease forwards; }
 @keyframes pfull-in {
-  from { transform: translateY(100%); }
-  to { transform: translateY(0); }
+  from { transform: translate3d(0, 100%, 0); }
+  to { transform: translate3d(0, 0, 0); }
 }
 @keyframes pfull-out {
-  from { transform: translateY(0); }
-  to { transform: translateY(100%); }
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(0, 100%, 0); }
 }
 #p-full-close { position: absolute; top: 14px; right: 16px; z-index: 5; font-size: 15px; color: var(--fg); background: var(--card); padding: 3px 9px; border-radius: 8px; }
 #p-full-left {
