@@ -37,6 +37,7 @@ function clearUiArtCaches() { artCache.clear(); artFileCache.clear(); }
 function setMode(mode, persist = true) {
   document.body.dataset.mode = mode;
   $p('player-shell').hidden = mode !== 'player';
+  if (mode !== 'player' && pFullOpen) closeFull(); // never fullscreen in the manager
   if (mode === 'player') pRefresh();
   if (persist) api('settings:merge', { primary_mode: mode }).catch(() => {});
 }
@@ -302,9 +303,8 @@ function wirePlayerKeys() {
     const t = e.target;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
     if (document.getElementById('modal-root').innerHTML !== '') return;
-    if (!$p('p-expanded').hidden) {
-      $p('p-expanded').hidden = true;
-      vizStop();
+    if (pFullOpen) {
+      closeFull();
       e.preventDefault();
       return;
     }
@@ -436,7 +436,7 @@ function renderQueuePanel(queue) {
   badge.textContent = String(queue.items.length);
 }
 
-// ---- visualizer (expanded view; click the canvas to cycle) ----
+// ---- visualizer (fullscreen left pane; click the canvas to cycle) ----
 let vizInst = null;
 function vizPaintTitle() {
   if (!vizInst) return;
@@ -452,22 +452,162 @@ function vizStop() {
   if (vizInst) { vizInst.stop(); vizInst = null; }
 }
 
-// ---- now-playing bar + expanded view ----
+// ---- fullscreen player (YTM-style) + lyrics pane ----
+let pFullOpen = false;
+let pRightTab = 'queue';
+let pLyrics = null;        // { synced, lines: [{t|null, text}] } for the current track
+let pLyricsTrack = null;   // path the lyrics were loaded for
+let pLyricsActive = -1;
+
+// Parse LRC text into { synced, lines } — synced when at least one line
+// carries a [mm:ss.xx] stamp. The optional [offset:±ms] tag shifts all
+// stamps (positive = lyrics earlier). Non-timestamped lines keep null t.
+function parseLrc(text) {
+  let offsetMs = 0;
+  const off = (text || '').match(/^\s*\[offset:\s*([+-]?\d+)\s*\]/im);
+  if (off) offsetMs = Number(off[1]) || 0;
+  const tag = /\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]/g;
+  const lines = [];
+  let synced = false;
+  for (const raw of (text || '').split(/\r?\n/)) {
+    const times = [];
+    let m;
+    tag.lastIndex = 0;
+    while ((m = tag.exec(raw))) {
+      const min = Number(m[1]);
+      const sec = Number(String(m[2]).replace(':', '.'));
+      if (Number.isFinite(min) && Number.isFinite(sec)) times.push(min * 60 + sec);
+    }
+    const body = raw.replace(/\[[^\]]*\]/g, '').trim();
+    if (times.length) {
+      synced = true;
+      for (const t of times) lines.push({ t: Math.max(0, t - offsetMs / 1000), text: body });
+    } else if (body) {
+      lines.push({ t: null, text: body });
+    }
+  }
+  lines.sort((a, b) => (a.t == null ? Infinity : a.t) - (b.t == null ? Infinity : b.t));
+  return { synced, lines };
+}
+
+async function loadFullLyrics() {
+  const t = playerEngine.snapshot().current;
+  if (!t) { pLyrics = null; pLyricsTrack = null; paintFullLyrics(); return; }
+  if (pLyricsTrack === t.path) return;
+  pLyricsTrack = t.path;
+  pLyrics = null;
+  pLyricsActive = -1;
+  paintFullLyrics(); // clear immediately
+  const hit = findTrackByPath(t.path);
+  const track = hit ? hit.track : null;
+  if (track && track.instrumental) {
+    pLyrics = { synced: false, lines: [{ t: null, text: 'Instrumental track' }] };
+  } else if (track && track.lrc_path) {
+    try {
+      const text = await api('lyrics:readLrc', track.lrc_path);
+      // a newer track may have been selected while this was in flight
+      if (pLyricsTrack !== t.path) return;
+      pLyrics = parseLrc(text || '');
+    } catch { pLyrics = null; }
+  }
+  if (pLyricsTrack !== t.path) return;
+  paintFullLyrics();
+}
+
+function paintFullLyrics() {
+  const box = $p('p-full-lyrics-lines');
+  box.innerHTML = '';
+  pLyricsActive = -1;
+  if (!pLyrics || !pLyrics.lines.length) {
+    const hint = document.createElement('div');
+    hint.className = 'lyr-hint';
+    hint.textContent = 'No lyrics available for this track.';
+    box.appendChild(hint);
+    return;
+  }
+  for (const line of pLyrics.lines) {
+    const div = document.createElement('div');
+    div.className = 'lyr-line' + (pLyrics.synced ? ' sync' : '');
+    div.textContent = line.text || '♪';
+    if (line.text) div.dataset.t = line.t == null ? '' : String(line.t);
+    box.appendChild(div);
+  }
+}
+
+// Highlight the line matching the playback position and keep it centred.
+function syncFullLyrics(position) {
+  if (!pFullOpen || pRightTab !== 'lyrics' || !pLyrics || !pLyrics.synced) return;
+  const box = $p('p-full-lyrics-lines');
+  const kids = [...box.children];
+  let active = -1;
+  for (let i = 0; i < kids.length; i++) {
+    const t = parseFloat(kids[i].dataset.t);
+    if (Number.isFinite(t) && t <= position + 0.05) active = i;
+  }
+  if (active === pLyricsActive) return;
+  pLyricsActive = active;
+  kids.forEach((k, i) => k.classList.toggle('active', i === active));
+  if (active >= 0) kids[active].scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
+
+function paintRightTab() {
+  $p('p-tab-queue').classList.toggle('active', pRightTab === 'queue');
+  $p('p-tab-lyrics').classList.toggle('active', pRightTab === 'lyrics');
+  $p('p-full-queue').hidden = pRightTab !== 'queue';
+  $p('p-full-lyrics').hidden = pRightTab !== 'lyrics';
+}
+
+function openFull() {
+  if (pFullOpen) return;
+  pFullOpen = true;
+  document.body.dataset.pfull = '1';
+  $p('p-full').hidden = false;
+  // the drawer and the popout are redundant while the right pane shows the queue
+  pQueueOpen = false;
+  $p('p-queue').hidden = true;
+  paintRightTab();
+  const s = playerEngine.snapshot();
+  if (s.current) {
+    $p('p-full-title').textContent = s.current.title || '';
+    $p('p-full-sub').textContent = [s.current.artist, s.current.album].filter(Boolean).join(' · ');
+    const hit = findTrackByPath(s.current.path);
+    if (hit) cardArt($p('p-full-art'), hit.album.art_file);
+  }
+  renderFullQueue(playerEngine.snapshot().queue);
+  vizStart();
+  loadFullLyrics();
+}
+function closeFull() {
+  if (!pFullOpen) return;
+  pFullOpen = false;
+  document.body.dataset.pfull = '';
+  $p('p-full').hidden = true;
+  vizStop();
+}
+function renderFullQueue(queue) {
+  if (pRightTab !== 'queue') return;
+  AlbumanQueueView.renderList($p('p-full-queue'), queue, queueAlbumLookup, {
+    onJump: (itemIdx) => playerEngine.jumpToItem(itemIdx),
+    onRemove: (itemIdx) => playerEngine.removeQueueItem(itemIdx),
+    onMove: (from, to) => playerEngine.moveQueueRow(from, to),
+  });
+}
+
+// ---- now-playing bar + fullscreen view ----
 function updatePBarStatic() {
   // library root label on the nav
   $p('p-root-label').textContent = state.root || 'no library';
 }
 let pSeeking = false;
-let pExpandSeeking = false;
 function wireTransport(prefix) {
-  const seek = $p(prefix === 'p' ? 'p-seek' : 'p-expand-seek');
+  const seek = $p('p-seek');
   seek.addEventListener('input', () => {
-    if (prefix === 'p') pSeeking = true; else pExpandSeeking = true;
+    pSeeking = true;
   });
   seek.addEventListener('change', () => {
     const d = playerEngine.snapshot().duration;
     playerEngine.seek((seek.value / 1000) * (d || 0));
-    if (prefix === 'p') pSeeking = false; else pExpandSeeking = false;
+    pSeeking = false;
   });
   $p(`${prefix}-play`).onclick = () => playerEngine.toggle();
   $p(`${prefix}-next`).onclick = () => playerEngine.next();
@@ -540,9 +680,8 @@ function wirePlayerUI() {
     status(`Queued ${n} track(s) from ${pCurAlbum.album.name}.`);
   };
 
-  // transport (bar + expanded) — one subscription paints both
+  // transport (bar; the fullscreen view keeps it at the bottom)
   wireTransport('p');
-  wireTransport('p-expand');
   $p('p-vol').addEventListener('input', (e) => playerEngine.setVolume(e.target.value / 100));
   $p('p-mute').onclick = () => playerEngine.toggleMute();
   $p('p-queuebtn').onclick = () => {
@@ -569,8 +708,16 @@ function wirePlayerUI() {
     api('popout:open').catch(() => {});
   };
   $p('p-queue-clear').onclick = () => playerEngine.stop();
-  $p('p-np-expand').onclick = () => { $p('p-expanded').hidden = false; vizStart(); };
-  $p('p-expand-close').onclick = () => { $p('p-expanded').hidden = true; vizStop(); };
+  // fullscreen player: the art button and any click on the bar itself
+  // (excluding its controls) open the YTM-style fullscreen view
+  $p('p-np-expand').onclick = () => openFull();
+  $p('p-np').onclick = (e) => {
+    if (e.target.closest('button, input, .p-badge')) return;
+    openFull();
+  };
+  $p('p-full-close').onclick = () => closeFull();
+  $p('p-tab-queue').onclick = () => { pRightTab = 'queue'; paintRightTab(); renderFullQueue(playerEngine.snapshot().queue); };
+  $p('p-tab-lyrics').onclick = () => { pRightTab = 'lyrics'; paintRightTab(); loadFullLyrics(); };
 
   // visualizer: click the canvas to cycle through the registry; the
   // choice persists as the `visualizer` settings key
@@ -702,25 +849,24 @@ function wirePlayerUI() {
     $p('p-vol').value = String(Math.round(s.volume * 100));
     $p('p-mute').textContent = s.muted ? '🔇' : '🔊';
     paintTransport('p', s);
-    // expanded
-    if (!$p('p-expanded').hidden) {
-      $p('p-expand-title').textContent = $p('p-np-title').textContent;
-      $p('p-expand-sub').textContent = $p('p-np-sub').textContent;
-      $p('p-expand-pos').textContent = pbFmt(s.position);
-      $p('p-expand-dur').textContent = pbFmt(s.duration);
-      if (!pExpandSeeking) $p('p-expand-seek').value = $p('p-seek').value;
-      paintTransport('p-expand', s);
-    }
-    // expanded art loads once per track change, not per event
-    if (ev === 'track' && s.current) {
-      const entry = findTrackByPath(s.current.path);
-      if (entry) loadHeroArt($p('p-expand-art'), entry.album.art_file);
+    // fullscreen player (YTM layout): title/sub always, art and lyrics
+    // reload once per track change, queue repaints on stamp change
+    if (pFullOpen) {
+      $p('p-full-title').textContent = $p('p-np-title').textContent;
+      $p('p-full-sub').textContent = $p('p-np-sub').textContent;
+      if (ev === 'track' && s.current) {
+        const entry = findTrackByPath(s.current.path);
+        if (entry) cardArt($p('p-full-art'), entry.album.art_file);
+        loadFullLyrics();
+      }
+      if (ev === 'time') syncFullLyrics(s.position);
     }
     // queue panel (stamp guard: rebuild only when the queue actually changed)
     const stamp = `${s.queue.items.length}:${s.queue.pos}:${s.queue.shuffle}:${s.queue.repeat}:${s.queue.seed}`;
     if ((!$p('p-queue').hidden || ev === 'queue') && stamp !== pQueueStamp) {
       pQueueStamp = stamp;
       renderQueuePanel(s.queue);
+      renderFullQueue(s.queue);
     }
     if (ev === 'error') status(String(detail || 'playback error'));
   });

@@ -375,28 +375,32 @@
       </div>
       <ol id="p-queue-list"></ol>
     </aside>
-  </div>
 
-  <div id="p-expanded" hidden>
-    <button id="p-expand-close" class="qs-x" title="Back">✕</button>
-    <img id="p-expand-art" alt="">
-    <div class="p-expand-meta">
-      <div id="p-expand-title">—</div>
-      <div id="p-expand-sub" class="muted"></div>
-      <div class="p-np-seekrow">
-        <span id="p-expand-pos" class="p-time">0:00</span>
-        <input id="p-expand-seek" type="range" min="0" max="1000" value="0" aria-label="Seek">
-        <span id="p-expand-dur" class="p-time">0:00</span>
+    <!-- fullscreen player (YTM-style): opens from a player-bar click.
+         Left pane (2/3): art, title, visualizer. The player bar remains
+         at the bottom (it is a sibling in #p-content's flow). Right pane
+         (1/3): queue, switchable to lyrics (synced when available). -->
+    <div id="p-full" hidden>
+      <button id="p-full-close" class="qs-x" title="Close fullscreen (Esc)">✕</button>
+      <div id="p-full-left">
+        <img id="p-full-art" alt="">
+        <div id="p-full-meta">
+          <div id="p-full-title">—</div>
+          <div id="p-full-sub" class="muted"></div>
+        </div>
+        <canvas id="p-viz" title="Visualizer — click to change"></canvas>
       </div>
-      <div class="p-np-transport">
-        <button id="p-expand-shuffle" class="p-tbtn" title="Shuffle">⤨</button>
-        <button id="p-expand-prev" class="p-tbtn" title="Previous">⏮</button>
-        <button id="p-expand-play" class="p-tbtn p-play" title="Play/Pause">▶</button>
-        <button id="p-expand-next" class="p-tbtn" title="Next">⏭</button>
-        <button id="p-expand-repeat" class="p-tbtn" title="Repeat: off">↻</button>
+      <div id="p-full-right">
+        <div class="p-full-tabs">
+          <button id="p-tab-queue" class="p-fulltab active" title="Show the queue">Queue</button>
+          <button id="p-tab-lyrics" class="p-fulltab" title="Show lyrics (synced when available)">Lyrics</button>
+        </div>
+        <ol id="p-full-queue" class="qv-list"></ol>
+        <div id="p-full-lyrics" hidden>
+          <div id="p-full-lyrics-lines"></div>
+        </div>
       </div>
     </div>
-    <canvas id="p-viz"></canvas>
   </div>
 </div>
 

@@ -34,6 +34,7 @@ ipcMain.handle('fs:readImageB64', wrap(() => {
 ipcMain.handle('issues:get', wrap(() => ({ issues: { tracks: [], albums: [], artists: [], counts: { by_kind: {} } } })));
 ipcMain.handle('dialog:openFolder', wrap(() => null));
 ipcMain.handle('issues:compute', wrap(() => ({ issues: { tracks: [], albums: [], artists: [], counts: { by_kind: {} } } })));
+ipcMain.handle('lyrics:readLrc', wrap(() => '[offset:0]\n[00:01.00] First line\n[00:05.00] Second line\n[00:09.00] Third line'));
 // the popout hub — same shape as main.js
 ipcMain.handle('popout:open', wrap(() => {
   if (popoutWin && !popoutWin.isDestroyed()) { popoutWin.focus(); return true; }
@@ -68,7 +69,7 @@ app.whenReady().then(async () => {
     state.artists = [{ name: 'Artist X', folder: '/synthetic/Artist X', art_file: '/synthetic/Artist X/artist.png',
       albums: [{ name: 'Album Y', folder: '/synthetic/Artist X/Album Y', artist: 'Artist X', art_file: '/synthetic/Artist X/Album Y/folder.png',
         tracks: [
-          { path: '/synthetic/Artist X/Album Y/01.flac', title: 'T1', artist: 'Artist X', album: 'Album Y', duration: 100, tags: null, lrc_path: null, index_num: 1 },
+          { path: '/synthetic/Artist X/Album Y/01.flac', title: 'T1', artist: 'Artist X', album: 'Album Y', duration: 100, tags: null, lrc_path: '/synthetic/01.lrc', index_num: 1 },
           { path: '/synthetic/Artist X/Album Y/02.flac', title: 'T2', artist: 'Artist X', album: 'Album Y', duration: 120, tags: null, lrc_path: null, index_num: 2 },
           { path: '/synthetic/Artist X/Album Y/03.flac', title: 'T3', artist: 'Artist X', album: 'Album Y', duration: 140, tags: null, lrc_path: null, index_num: 3 },
         ] }] }];
@@ -304,14 +305,62 @@ app.whenReady().then(async () => {
   const plPlay = await run(`playerEngine.snapshot()`);
   check('clicking a playlist row starts playback from there', plPlay.queue.pos === 0 && plPlay.current.title === 'T2', plPlay.current.title);
 
-  // -- visualizer: expanded view mounts the canvas, click cycles --
-  await run(`document.getElementById('p-np-expand').click();`);
-  const viz = await run(`new Promise(res => setTimeout(() => res({
+  // -- fullscreen player (YTM layout): bar click opens it, left 2/3 +
+  //    right 1/3, queue rows in the right pane, lyrics tab (synced) --
+  await run(`pPlayAlbum(allAlbums()[0], 0);`); // fresh 3-track queue, T1 current
+  await new Promise(r => setTimeout(r, 300));
+  await run(`document.getElementById('p-np').click();`); // plain bar click
+  await new Promise(r => setTimeout(r, 500));
+  const full = await run(`({
+    open: document.body.dataset.pfull === '1' && !document.getElementById('p-full').hidden,
+    mainHidden: getComputedStyle(document.getElementById('p-main')).display === 'none',
+    navHidden: getComputedStyle(document.getElementById('p-nav')).display === 'none',
+    barVisible: getComputedStyle(document.getElementById('p-np')).display !== 'none',
+    leftGrow: getComputedStyle(document.getElementById('p-full-left')).flexGrow,
+    rightGrow: getComputedStyle(document.getElementById('p-full-right')).flexGrow,
+    title: document.getElementById('p-full-title').textContent,
+    queueRows: document.querySelectorAll('#p-full-queue .qv-row').length,
+    lyricsHidden: document.getElementById('p-full-lyrics').hidden,
+    drawerHidden: document.getElementById('p-queue').hidden,
+  })`);
+  check('clicking the player bar opens the fullscreen view', full.open === true, JSON.stringify(full.open));
+  check('fullscreen hides main+nav, keeps the bar at the bottom',
+    full.mainHidden === true && full.navHidden === true && full.barVisible === true);
+  check('left pane holds 2/3, right pane 1/3 (flex 2 vs 1)',
+    full.leftGrow === '2' && full.rightGrow === '1', `left=${full.leftGrow} right=${full.rightGrow}`);
+  check('fullscreen shows the current track title', full.title === 'T1', full.title);
+  check('right pane renders the queue rows', full.queueRows === 3, `${full.queueRows}`);
+  check('queue drawer is closed while fullscreen', full.drawerHidden === true);
+  check('lyrics pane hidden while the queue tab is active', full.lyricsHidden === true);
+  // lyrics tab: T1 carries an lrc_path — synced LRC renders as lines
+  await run(`document.getElementById('p-tab-lyrics').click();`);
+  await new Promise(r => setTimeout(r, 400));
+  const lyr = await run(`({
+    shown: !document.getElementById('p-full-lyrics').hidden,
+    queueHidden: document.getElementById('p-full-queue').hidden,
+    lines: [...document.querySelectorAll('#p-full-lyrics-lines .lyr-line')].map(l => l.textContent),
+    syncClass: !!document.querySelector('#p-full-lyrics-lines .lyr-line.sync'),
+  })`);
+  check('lyrics tab replaces the queue pane', lyr.shown === true && lyr.queueHidden === true);
+  check('synced .lrc renders its lines', JSON.stringify(lyr.lines) === JSON.stringify(['First line', 'Second line', 'Third line']),
+    JSON.stringify(lyr.lines));
+  check('synced lines carry the sync class', lyr.syncClass === true);
+  // Escape closes the fullscreen view first
+  await run(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));`);
+  const fullClosed = await run(`({
+    open: document.body.dataset.pfull === '1',
+  })`);
+  check('Escape closes the fullscreen view', fullClosed.open === false);
+
+  // -- visualizer: fullscreen left pane mounts the canvas, click cycles --
+  await run(`document.getElementById('p-np').click();`);
+  await new Promise(r => setTimeout(r, 400));
+  const viz = await run(`({
     display: getComputedStyle(document.getElementById('p-viz')).display,
     title: document.getElementById('p-viz').title,
     width: document.getElementById('p-viz').width,
-  }), 300));`);
-  check('expanded view mounts the visualizer canvas', viz.display === 'block' && viz.width > 0,
+  })`);
+  check('fullscreen mounts the visualizer canvas', viz.display === 'block' && viz.width > 0,
     `${viz.display} w=${viz.width}`);
   check('visualizer title names the active renderer', /Visualizer: /.test(viz.title), viz.title);
   const before = await run(`state.settings.visualizer || 'bars'`);
@@ -319,6 +368,7 @@ app.whenReady().then(async () => {
   const after = await run(`({ set: state.settings.visualizer, title: document.getElementById('p-viz').title })`);
   check('clicking the canvas cycles the visualizer and persists',
     before === 'bars' ? after.set === 'wave' : true, `${before} → ${after.set}`);
+  await run(`document.getElementById('p-full-close').click();`);
 
   const realErrors = errors.filter(m => !/autoplay|AudioContext|not-allowed|play\(\) failed/i.test(m));
   check('no console errors', realErrors.length === 0, realErrors.slice(0, 3).join(' | '));
