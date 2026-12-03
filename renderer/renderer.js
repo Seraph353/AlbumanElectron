@@ -2849,68 +2849,135 @@ async function openRepair() {
 }
 
 // ---------- bulk ----------
+// Bulk queue (C14): the Python original's selection-aware Bulk Actions.
+// The queue is built from the current selection (selected album → that
+// album; selected artist → their albums; nothing selected → whole
+// library). Each row shows the chosen action and art source, its live
+// result, and can be skipped or retried individually. Bulk lyric
+// auto-save stays LRCLib-only.
+function bulkScopeAlbums() {
+  if (state.curAlbum) return [state.curAlbum];
+  if (state.curArtist) return [...(state.curArtist.albums || [])];
+  return allAlbums().map(({ album }) => album);
+}
 function openBulk() {
+  const scope = bulkScopeAlbums();
+  const whole = !state.curAlbum && !state.curArtist;
   const m = modal(`<h3>Bulk Actions</h3>
-    <p class="muted">Applies to all albums (fetch lyrics LRCLib-only, download art, embed art).</p>
+    <p class="muted">${whole ? 'Nothing selected — the queue below covers the whole library.' : 'Queue built from the current selection.'} Bulk lyric fetch auto-saves LRCLib results only.</p>
     <div class="row wrap">
-      <button id="m-lyr" class="btn">Fetch lyrics (all missing)</button>
-      <button id="m-art" class="btn">Download album art</button>
-      <button id="m-emb" class="btn">Embed album art</button>
+      <button id="m-lyr" class="btn">Queue: fetch lyrics</button>
+      <button id="m-art" class="btn">Queue: download album art</button>
+      <button id="m-emb" class="btn">Queue: embed folder art</button>
       <button id="m-cancel" class="btn ghost">Close</button>
     </div>
-    <pre class="report" id="m-out"></pre>`);
+    <div id="m-rows" style="max-height:40vh;overflow:auto"></div>
+    <div id="m-out" class="status"></div>`);
   m.querySelector('#m-cancel').onclick = closeModal;
+  const rowsBox = m.querySelector('#m-rows');
   const out = (t) => { m.querySelector('#m-out').textContent = t; };
-  m.querySelector('#m-lyr').onclick = async () => {
-    out('Fetching…');
-    try {
-      let n = 0;
-      const tracks = [];
-      for (const { album } of allAlbums()) for (const t of (album.tracks || [])) if (!t.lrc_path && !t.instrumental) tracks.push(t);
-      await poolEach(tracks, threadLimit(), async (t) => {
-        const r = await api('lyrics:fetch', { title: t.title, artist: t.artist, album: t.album, duration: t.duration }, false);
-        if (r.status === 'ok' && r.source === 'lrclib') {
-          const dest = await api('lyrics:lrcPath', t.path);
-          await api('lyrics:writeLrc', dest, r.text);
-          t.lrc_path = dest; n++;
+  const statusCell = (r) => {
+    if (r.skipped) return '<span class="muted">skipped</span>';
+    if (r.running) return '<span class="muted">running…</span>';
+    if (r.result == null) return '<span class="muted">queued</span>';
+    if (r.ok) return `<span>${esc(r.result)}</span>`;
+    return `<span style="border:1px solid currentColor;border-radius:8px;padding:0 6px">${esc(r.result)}</span>`;
+  };
+  const renderRows = () => {
+    rowsBox.innerHTML = m.rows.map((r, i) =>
+      `<div class="row" style="justify-content:flex-start;gap:8px">
+        <code style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.label)}</code>
+        <span class="muted">${esc(r.action)}</span>
+        ${r.action === 'download art' ? `<select data-src="${i}" ${r.running ? 'disabled' : ''}>${r.sourceOptions}</select>` : ''}
+        ${statusCell(r)}
+        <button class="btn mini" data-retry="${i}" ${r.running || r.result == null ? 'disabled' : ''}>${r.result && !r.ok ? 'Retry' : 'Run'}</button>
+        <button class="btn mini" data-skip="${i}" ${r.skipped ? 'disabled' : ''}>${r.skipped ? 'Include' : 'Skip'}</button>
+      </div>`).join('');
+    for (const sel of [...rowsBox.querySelectorAll('select[data-src]')]) {
+      sel.onchange = () => { m.rows[Number(sel.dataset.src)].source = sel.value; };
+    }
+    for (const btn of [...rowsBox.querySelectorAll('button[data-retry]')]) {
+      btn.onclick = () => runQueue([m.rows[Number(btn.dataset.retry)]]);
+    }
+    for (const btn of [...rowsBox.querySelectorAll('button[data-skip]')]) {
+      btn.onclick = () => {
+        const r = m.rows[Number(btn.dataset.skip)];
+        r.skipped = !r.skipped;
+        if (r.skipped) { r.running = false; r.result = null; }
+        renderRows();
+      };
+    }
+  };
+  const runQueue = async (rows) => {
+    const active = rows.filter(r => !r.skipped && !r.running);
+    if (!active.length) return;
+    for (const r of active) r.running = true;
+    renderRows();
+    await poolEach(active, threadLimit(), async (r) => {
+      try {
+        if (r.action === 'fetch lyrics') {
+          let n = 0;
+          for (const t of (r.album.tracks || [])) {
+            if (t.lrc_path || t.instrumental) continue;
+            const res = await api('lyrics:fetch', { title: t.title, artist: t.artist, album: t.album, duration: t.duration }, false);
+            if (res.status === 'ok' && res.source === 'lrclib' && res.text) {
+              const dest = await api('lyrics:lrcPath', t.path);
+              await api('lyrics:writeLrc', dest, res.text);
+              t.lrc_path = dest; n++;
+            }
+          }
+          r.ok = true; r.result = `fetched ${n}`;
+        } else if (r.action === 'download art') {
+          const res = await api('art:fetchAlbum', r.album.folder, r.album.artist, r.album.name, false, r.source === 'auto' ? null : r.source).catch(() => null);
+          if (res && res.saved) { r.album.art_file = res.dest; r.ok = true; r.result = `from ${res.source}`; }
+          else { r.ok = false; r.result = (res && res.reason) || 'failed'; }
+        } else if (r.action === 'embed art') {
+          if (!r.album.art_file) { r.ok = false; r.result = 'no folder art'; }
+          else {
+            const img = await api('fs:readImageB64', r.album.art_file).catch(() => null);
+            const b64 = imgB64(img);
+            if (!b64) { r.ok = false; r.result = 'could not read folder art'; }
+            else {
+              let n = 0;
+              for (const t of (r.album.tracks || [])) if (await api('art:embed', t.path, b64).catch(() => false)) n++;
+              r.ok = true; r.result = `embedded ${n}`;
+            }
+          }
         }
-      });
-      out(`fetched ${n}`); renderTree(); refreshAllTabs();
-    } catch (e) {
-      out(`fetch failed: ${String((e && e.message) || e)}`);
-    }
+      } catch (e) {
+        r.ok = false; r.result = String((e && e.message) || e);
+      }
+      r.running = false;
+      renderRows();
+    });
+    renderTree(); refreshAllTabs();
+    const done = m.rows.filter(r => r.result != null);
+    out(`${done.filter(r => r.ok).length}/${done.length} succeeded${m.rows.some(r => !r.skipped && r.result == null) ? ' — more rows can still be run' : ''}`);
   };
-  m.querySelector('#m-art').onclick = async () => {
-    out('Downloading…');
-    try {
-      let n = 0;
-      const albums = allAlbums().map(({ album }) => album);
-      await poolEach(albums, threadLimit(), async (album) => {
-        const r = await api('art:fetchAlbum', album.folder, album.artist, album.name, false).catch(() => null);
-        if (r && r.saved) { album.art_file = r.dest; n++; }
-      });
-      out(`downloaded ${n}`); refreshAllTabs();
-    } catch (e) {
-      out(`download failed: ${String((e && e.message) || e)}`);
-    }
+  const addRows = (action, filter) => {
+    let opts = null;
+    const makeRows = async () => {
+      if (action === 'download art' && !opts) {
+        const cat = await api('sources:catalog').catch(() => null);
+        const list = ((cat && cat.builtin && cat.builtin.album_art_sources) || []).map(x => [x.id, x.label]);
+        for (const c of ((cat && cat.custom) || [])) list.push([`custom:${c.id}`, c.name]);
+        opts = `<option value="auto">auto (source order)</option>`
+          + list.map(([id, label]) => `<option value="${esc(id)}">${esc(label)}</option>`).join('');
+      }
+      for (const album of scope) {
+        if (filter && !filter(album)) continue;
+        const label = `${album.artist} — ${album.name}`;
+        if (m.rows.some(r => r.label === label && r.action === action)) continue;
+        m.rows.push({ label, action, album, source: 'auto', sourceOptions: opts || '', skipped: false, running: false, result: null, ok: false });
+      }
+      renderRows();
+    };
+    makeRows();
   };
-  m.querySelector('#m-emb').onclick = async () => {
-    out('Embedding…');
-    try {
-      let n = 0;
-      const albums = allAlbums().map(({ album }) => album);
-      await poolEach(albums, threadLimit(), async (album) => {
-        if (!album.art_file) return;
-        const img = await api('fs:readImageB64', album.art_file).catch(() => null);
-        const b64 = imgB64(img);
-        if (!b64) return;
-        for (const t of (album.tracks || [])) if (await api('art:embed', t.path, b64).catch(() => false)) n++;
-      });
-      out(`embedded ${n}`);
-    } catch (e) {
-      out(`embed failed: ${String((e && e.message) || e)}`);
-    }
-  };
+  m.rows = [];
+  m.querySelector('#m-lyr').onclick = () => addRows('fetch lyrics', (a) => (a.tracks || []).some(t => !t.lrc_path && !t.instrumental));
+  m.querySelector('#m-art').onclick = () => addRows('download art', (a) => !a.art_file);
+  m.querySelector('#m-emb').onclick = () => addRows('embed art', (a) => !!a.art_file);
 }
 
 // ---------- changes ----------

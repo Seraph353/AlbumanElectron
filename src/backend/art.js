@@ -227,9 +227,11 @@ async function lastfmAlbumCandidate(artist, album) {
     return last ? [last, 'Last.fm'] : null;
   } catch { return null; }
 }
-async function albumCandidates(artist, album, preferSize = 600) {
+async function albumCandidates(artist, album, preferSize = 600, onlySource = null) {
   const out = [];
   for (const spec of sources.resolveSources('album_art_sources')) {
+    // C14 per-item source choice: restrict to one source id when given
+    if (onlySource && spec.id !== onlySource) continue;
     try {
       if (spec.type === 'musicbrainz') {
         const c = await mbCandidate(artist, album, preferSize);
@@ -386,14 +388,14 @@ async function artistArtChoices(artist) {
   }
   return out;
 }
-async function fetchAlbumArt(folder, artist, album, overwrite = true, preferSize = 600) {
+async function fetchAlbumArt(folder, artist, album, overwrite = true, preferSize = 600, onlySource = null) {
   try { if (!fs.statSync(String(folder)).isDirectory()) return { saved: false, dest: null, source: null, reason: 'album folder not found' }; }
   catch { return { saved: false, dest: null, source: null, reason: 'album folder not found' }; }
   if (!overwrite) {
     const ex = library.findAlbumArt(String(folder));
     if (ex) return { saved: false, dest: ex, source: null, reason: 'art exists' };
   }
-  const cands = await albumCandidates(artist, album, preferSize);
+  const cands = await albumCandidates(artist, album, preferSize, onlySource);
   if (!cands.length) return { saved: false, dest: null, source: null, reason: 'no artwork found online' };
   for (const c of cands) {
     const data = await downloadCandidate(c.url, c.source);

@@ -1021,7 +1021,10 @@ Public behaviour:
   `artist_art_choices(artist)` → array of `{source, data_bytes}`: build the
   ordered candidate list above, download each URL, keep successful downloads.
   Used for the choose-mode picker (top candidate per source).
-- `fetch_album_art(folder, artist, album, overwrite=true, prefer_size=600)` /
+- `fetch_album_art(folder, artist, album, overwrite=true, prefer_size=600,
+  only_source=null)` — the Electron port adds `only_source`: when set to a
+  source id (builtin or `custom:<id>`), the candidate walk is restricted to
+  that one source (used by the bulk queue's per-item source choice);
   `fetch_artist_art(folder, artist, overwrite=true)` → `ArtResult`: if the
   folder is not a directory → `(false, null, null, "album folder not found"` /
   `"artist folder not found")`. If art already exists and `overwrite` is false

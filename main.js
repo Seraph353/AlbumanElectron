@@ -248,7 +248,7 @@ handleWorker('lyrics:embeddedInfo', (p) => [requireUnderRoot(p)]);
 handleWorker('lyrics:planExport', (p) => [requireUnderRoot(p)]);
 handleWorker('lyrics:exportFromTags', (p, overwrite) => [requireUnderRoot(p), overwrite]);
 
-handleWorker('art:fetchAlbum', (folder, artist, album, overwrite) => [requireUnderRoot(folder), artist, album, overwrite]);
+handleWorker('art:fetchAlbum', (folder, artist, album, overwrite, onlySource) => [requireUnderRoot(folder), artist, album, overwrite, onlySource]);
 handleWorker('art:fetchArtist', (folder, artist, overwrite) => [requireUnderRoot(folder), artist, overwrite]);
 handleWorker('art:albumChoices');
 handleWorker('art:artistChoices');

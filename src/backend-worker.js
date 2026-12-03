@@ -51,7 +51,7 @@ const handlers = {
   'lyrics:planExport': (p) => backend.lyrics.planEmbeddedExport(p),
   'lyrics:exportFromTags': (p, overwrite) => backend.lyrics.exportEmbeddedToLrc(p, { overwrite: !!overwrite }),
 
-  'art:fetchAlbum': (folder, artist, album, overwrite) => backend.art.fetchAlbumArt(folder, artist, album, overwrite),
+  'art:fetchAlbum': (folder, artist, album, overwrite, onlySource) => backend.art.fetchAlbumArt(folder, artist, album, overwrite, 600, onlySource || null),
   'art:fetchArtist': (folder, artist, overwrite) => backend.art.fetchArtistArt(folder, artist, overwrite),
   'art:albumChoices': (artist, album) => backend.art.albumArtChoices(artist, album)
     .then(list => list.map(c => ({ source: c.source, dataB64: c.data.toString('base64'), mime: sniffMime(c.data) }))),
