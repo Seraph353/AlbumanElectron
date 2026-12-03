@@ -902,9 +902,10 @@ body[data-mode="player"] #app { display: none; }
 #p-full[hidden] { display: none; }
 body[data-pfull="1"] #p-main { display: none; }
 body[data-pfull="1"] #p-nav { display: none; }
-/* fullscreen player: slides up from the bottom over the browse pane
-   (YTM-style). While the slide runs, .pfull-anim keeps the browse pane
-   and nav visible beneath it so the reveal shows real content. */
+/* fullscreen player: slides up from the bottom behind the player bar
+   (YTM-style). #p-main and #p-full are both flex:1 siblings, so #p-main
+   must be display:none from the first frame — keeping it visible during
+   the slide would halve the pane and make it snap to full height after. */
 body[data-pfull="1"] #p-full {
   display: flex;
   /* promote to its own compositor layer from the first frame so the
@@ -912,9 +913,9 @@ body[data-pfull="1"] #p-full {
   will-change: transform;
   animation: pfull-in .3s cubic-bezier(.3,.7,.25,1);
 }
-body[data-pfull="1"].pfull-anim #p-main { display: block; }
-body[data-pfull="1"].pfull-anim #p-nav { display: flex; }
-#p-full.closing { animation: pfull-out .24s ease forwards; }
+/* specificity note: must out-rank body[data-pfull="1"] #p-full above or
+   the closing animation silently loses the cascade */
+body[data-pfull="1"] #p-full.closing { animation: pfull-out .24s ease forwards; }
 @keyframes pfull-in {
   from { transform: translate3d(0, 100%, 0); }
   to { transform: translate3d(0, 0, 0); }
