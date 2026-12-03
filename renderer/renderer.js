@@ -46,6 +46,7 @@ function closeModal() { $('modal-root').innerHTML = ''; }
 async function init() {
   wireToolbar(); wireTabs(); wireAlbumArt(); wireArtistArt(); wireLyrics(); wireTags();
   try { state.settings = await api('settings:get'); } catch { state.settings = {}; }
+  applyTheme(state.settings.theme);
   const last = state.settings.last_root || null;
   if (last) await loadRoot(last, true);
   else status('Open… to choose a library root.');
@@ -1009,6 +1010,19 @@ const SETTINGS_CATS = [
   ['album_art_sources', 'Album art sources'],
   ['artist_art_sources', 'Artist art sources'],
 ];
+// Appearance themes (styles.css). Dark is the default; `paper` and
+// `paper-dark` are ported from the moodalike project's palette.
+const THEMES = [
+  ['dark', 'Dark (default)'],
+  ['light', 'Light'],
+  ['paper', 'Paper'],
+  ['paper-dark', 'Paper dark'],
+];
+function applyTheme(theme) {
+  const t = THEMES.some(([id]) => id === theme) && theme !== 'dark' ? theme : '';
+  if (t) document.documentElement.dataset.theme = t;
+  else delete document.documentElement.dataset.theme;
+}
 function slugForSource(name, taken) {
   const base = String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'source';
   let id = base, n = 2;
@@ -1065,6 +1079,11 @@ async function openSettings() {
       <button id="s-cadd" class="btn">Add</button>
     </div>
     <div class="muted" id="s-chint"></div>
+    <h4 class="s-head">Appearance</h4>
+    <label class="s-check s-threads">Theme:
+      <select id="s-theme">${THEMES.map(([id, label]) => `<option value="${id}"${(s.theme || 'dark') === id ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select>
+      <span class="muted">Paper and Paper dark are ported from the moodalike palette (preview applies immediately; Cancel reverts)</span>
+    </label>
     <h4 class="s-head">Behaviour</h4>
     <label class="s-check"><input id="s-choose" type="checkbox" ${s.choose_mode ? 'checked' : ''}> Choose mode (pick art per source instead of taking the first hit)</label>
     <label class="s-check"><input id="s-remux-backup" type="checkbox" ${s.remux_keep_backup ? 'checked' : ''}> Keep remux backups (preserve originals replaced by remuxes as *.container-backup)</label>
@@ -1182,11 +1201,17 @@ async function openSettings() {
     renderLists(); renderCustom();
   };
 
-  m.querySelector('#m-cancel').onclick = closeModal;
+  const themeSel = m.querySelector('#s-theme');
+  themeSel.onchange = () => applyTheme(themeSel.value); // live preview
+  m.querySelector('#m-cancel').onclick = () => {
+    applyTheme(s.theme); // undo the preview
+    closeModal();
+  };
   m.querySelector('#m-ok').onclick = async () => {
     err.textContent = '';
     const patch = {
       custom_sources: model.custom,
+      theme: themeSel.value,
       choose_mode: m.querySelector('#s-choose').checked,
       remux_keep_backup: m.querySelector('#s-remux-backup').checked,
       worker_threads: clampThreads(Number(m.querySelector('#s-threads').value)),

@@ -137,7 +137,7 @@ stream-copies (never re-encodes) and verifies the result before publishing.
 
 | File | Purpose |
 |---|---|
-| `settings.json` | last library root, source order + custom sources, choose mode, remux-backup option, worker-thread count (written atomically) |
+| `settings.json` | last library root, source order + custom sources, choose mode, remux-backup option, worker-thread count, UI theme (written atomically) |
 | `library_cache-<hash>.json` | one scan cache per library root (version 4: global + per-album signatures) — each root reloads instantly between starts; a legacy single `library_cache.json` is migrated on first save |
 | `flaccheck_cache-<hash>.json` | one FLAC check result cache per scanned folder — re-checks only probe new or changed files (reset via Settings) |
 | `instrumentals.json` | instrumental database (`artist|title` keys) |
