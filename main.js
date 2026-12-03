@@ -1,10 +1,12 @@
-const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, protocol } = require('electron');
 const { Worker } = require('worker_threads');
 const path = require('path');
 const fs = require('fs');
+const { Readable } = require('stream');
 
 const util = require('./src/backend/util');
 const updates = require('./src/updates');
+const media = require('./src/media-protocol');
 
 // Software-rendering fallback for Mesa/radv systems where Electron's GPU
 // process exits (viz_main_impl / shared_image errors). Must run before
@@ -20,6 +22,20 @@ if (!process.env.ALBUMAN_GPU) {
     app.commandLine.appendSwitch('in-process-gpu');
   } catch {}
 }
+
+// Playback streaming (media player, Phase 1): the renderer never gets
+// disk-wide media access — every albuman-media:// URL is resolved in main
+// against the trust boundary (inside the opened library root) and a
+// Chromium-decodable extension allowlist. standard+secure+corsEnabled
+// keeps the scheme same-origin-capable so a Web Audio MediaElementSource
+// can attach to it (otherwise the analyser sees silence). Must run
+// before app ready.
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: media.SCHEME,
+    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true },
+  },
+]);
 
 let mainWindow = null;
 
@@ -54,8 +70,62 @@ function createWindow() {
   mainWindow.on('closed', () => { mainWindow = null; });
 }
 
+// ---- albuman-media:// playback streaming ----
+// URL shape: albuman-media://media/<fully percent-encoded absolute path>.
+// The handler re-validates every request against the trust boundary
+// (trust.js's underRoot — the root set by library:scan/loadCache) and the
+// playable-extension allowlist, then streams the file with HTTP Range
+// support so the <audio> element can seek. main decides what is playable;
+// the renderer only names paths it already received from a scan.
+function registerMediaProtocol() {
+  protocol.handle(media.SCHEME, (request) => {
+    let p;
+    try {
+      p = media.parseMediaUrl(request.url);
+      if (!p) throw new Error('bad media url');
+      media.validateMediaPath(p, underRoot);
+    } catch (e) {
+      util.log('Albuman.Media', 'warn', `denied ${request.url}: ${e && e.message}`);
+      return new Response('forbidden', { status: 403 });
+    }
+    let st;
+    try {
+      st = fs.statSync(p);
+      if (!st.isFile()) throw new Error('not a file');
+    } catch {
+      return new Response('not found', { status: 404 });
+    }
+    const size = st.size;
+    let range = null;
+    try {
+      range = media.parseRange(request.headers.get('range'), size);
+    } catch {
+      return new Response(null, {
+        status: 416,
+        headers: { 'Content-Range': `bytes */${size}` },
+      });
+    }
+    const start = range ? range.start : 0;
+    const end = range ? range.end : size - 1;
+    const headers = {
+      'Content-Type': media.contentTypeFor(p),
+      'Content-Length': String(end - start + 1),
+      'Accept-Ranges': 'bytes',
+      'Access-Control-Allow-Origin': '*',
+      'Cache-Control': 'no-store',
+    };
+    if (range) headers['Content-Range'] = `bytes ${start}-${end}/${size}`;
+    const nodeStream = fs.createReadStream(p, { start, end });
+    return new Response(Readable.toWeb(nodeStream), {
+      status: range ? 206 : 200,
+      headers,
+    });
+  });
+}
+
 app.whenReady().then(() => {
   util.setupLogging();
+  registerMediaProtocol();
   createWindow();
   // Startup update check — packaged builds only; a short delay keeps it
   // out of the way of the first library paint. State lands on the

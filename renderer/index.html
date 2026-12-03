@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: file:; script-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: file:; media-src albuman-media:; script-src 'self'">
 <title>Albuman</title>
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -56,6 +56,7 @@
           <div id="banner-title">No album selected</div>
           <div id="banner-sub" class="muted"></div>
           <div id="banner-chips" class="chips"></div>
+          <div class="toolbar-row"><button id="btn-album-play" class="btn mini primary" title="Play the album from the start">▶ Play Album</button></div>
         </div>
       </div>
       <section id="tab-home" class="tab active">
@@ -190,12 +191,29 @@
     </main>
 
     <footer id="statusbar"><span id="status-text">Ready.</span></footer>
+
+    <!-- mini player bar: hidden until something plays (manager shell) -->
+    <footer id="playerbar" hidden>
+      <button id="pb-prev" class="pb-btn" title="Previous">⏮</button>
+      <button id="pb-play" class="pb-btn" title="Play/Pause">▶</button>
+      <button id="pb-next" class="pb-btn" title="Next">⏭</button>
+      <div class="pb-meta">
+        <div id="pb-title" class="pb-title ellipsis">—</div>
+        <div id="pb-sub" class="pb-sub muted ellipsis"></div>
+      </div>
+      <span id="pb-pos" class="pb-time">0:00</span>
+      <input id="pb-seek" type="range" min="0" max="1000" value="0" aria-label="Seek">
+      <span id="pb-dur" class="pb-time">0:00</span>
+      <button id="pb-mute" class="pb-btn" title="Mute">🔊</button>
+      <input id="pb-vol" type="range" min="0" max="100" value="90" aria-label="Volume">
+    </footer>
   </div>
 </div>
 
 <!-- modal root -->
 <div id="modal-root"></div>
 
+<script src="player-engine.js"></script>
 <script src="renderer.js"></script>
 </body>
 </html>

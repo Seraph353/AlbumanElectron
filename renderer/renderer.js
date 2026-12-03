@@ -42,9 +42,67 @@ function modal(html) {
 }
 function closeModal() { $('modal-root').innerHTML = ''; }
 
+// ---------- playback (mini bar, Phase 1) ----------
+// The engine lives in player-engine.js; this wires it to the manager
+// shell's mini bar and to the album banner's Play button. Track refs are
+// built from the scan model — the streaming protocol re-validates every
+// path against the library root in main regardless.
+const pbFmt = (s) => {
+  if (!Number.isFinite(s) || s < 0) return '0:00';
+  s = Math.floor(s);
+  const m = Math.floor(s / 60), h = Math.floor(m / 60);
+  const two = (n) => String(n).padStart(2, '0');
+  return h ? `${h}:${two(m % 60)}:${two(s % 60)}` : `${m}:${two(s % 60)}`;
+};
+let pbSeeking = false;
+function wirePlayer() {
+  const bar = $('playerbar');
+  const seek = $('pb-seek'), vol = $('pb-vol');
+  $('pb-play').onclick = () => playerEngine.toggle();
+  $('pb-next').onclick = () => playerEngine.next();
+  $('pb-prev').onclick = () => playerEngine.prev();
+  $('pb-mute').onclick = () => playerEngine.toggleMute();
+  seek.addEventListener('input', () => {
+    pbSeeking = true;
+    const d = playerEngine.snapshot().duration;
+    $('pb-pos').textContent = pbFmt((seek.value / 1000) * (d || 0));
+  });
+  seek.addEventListener('change', () => {
+    const d = playerEngine.snapshot().duration;
+    playerEngine.seek((seek.value / 1000) * (d || 0));
+    pbSeeking = false;
+  });
+  vol.addEventListener('input', () => playerEngine.setVolume(vol.value / 100));
+  playerEngine.on((s, ev, detail) => {
+    if (s.current) bar.hidden = false;
+    $('pb-play').textContent = s.playing ? '⏸' : '▶';
+    $('pb-mute').textContent = s.muted ? '🔇' : '🔊';
+    const t = s.current;
+    $('pb-title').textContent = t ? (t.title || t.path.split('/').pop()) : '—';
+    $('pb-sub').textContent = t ? [t.artist, t.album].filter(Boolean).join(' · ') : '';
+    $('pb-dur').textContent = pbFmt(s.duration);
+    if (!pbSeeking) {
+      $('pb-pos').textContent = pbFmt(s.position);
+      seek.value = s.duration ? String(Math.round((s.position / s.duration) * 1000)) : '0';
+    }
+    if (ev === 'error') status(String(detail || 'playback error'));
+  });
+  $('btn-album-play').onclick = () => {
+    const b = state.curAlbum;
+    if (!b) return;
+    const tracks = (b.tracks || []).map(t => ({
+      path: t.path, title: t.title, artist: t.artist || b.artist,
+      album: t.album || b.name, duration: t.duration || 0,
+    }));
+    if (!tracks.length) return;
+    playerEngine.play(tracks, 0);
+    status(`Playing ${b.name} — ${(b.tracks || []).length} track(s).`);
+  };
+}
+
 // ---------- startup ----------
 async function init() {
-  wireToolbar(); wireTabs(); wireAlbumArt(); wireArtistArt(); wireLyrics(); wireTags(); wireUpdates();
+  wireToolbar(); wireTabs(); wireAlbumArt(); wireArtistArt(); wireLyrics(); wireTags(); wireUpdates(); wirePlayer();
   const rc = $('issues-recompute');
   if (rc) rc.onclick = () => refreshIssues();
   const ex = $('issues-export');

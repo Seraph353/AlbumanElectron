@@ -73,6 +73,7 @@ handed out via native dialogs. Main enforces, *before* forwarding:
 | `rename:plan`/`apply`/`undo` | every from/to path inside the library root; undo sessions are re-loaded from the on-disk log (the renderer only names a timestamp) and re-validated |
 | `issues:compute`/`get`, `export:issues`/`tracklist` | root must equal the currently opened library; `export:tracklist` takes the model, no paths |
 | `export:write` | only paths handed out by the `dialog:saveFile` native dialog; content must be a string |
+| `albuman-media://` (playback streaming — not an IPC channel) | every request re-validated in main: path must sit inside the opened library root and have a Chromium-decodable audio extension (flac/mp3/m4a/mp4/aac/ogg/opus/wav); anything else answers 403. Pure logic in `src/media-protocol.js` (unit-tested); wired via `protocol.handle()` in main.js |
 
 All channels return the same envelope: `{ok: true, result}` or
 `{ok: false, error}`; the renderer's `api()` helper unwraps it.
@@ -111,6 +112,7 @@ All channels return the same envelope: `{ok: true, result}` or
 | `src/backend/changes.js` | 180 | Change-log drafting from filesystem snapshots |
 | `src/backend/mm.js` | 19 | Lazy ESM loader for music-metadata |
 | `src/updates.js` | 63 | Auto-updater helpers: release-tag normalization, GitHub compare fetch/parse for the update window's commit list (no Electron imports — unit-tested) |
+| `src/media-protocol.js` | ~105 | `albuman-media://` playback protocol logic: URL build/parse (fully percent-encoded paths), trust + playable-extension validation, HTTP Range parsing (→ 206/416), content types — no Electron imports, unit-tested; `protocol.handle()` wiring lives in `main.js` |
 | `renderer/renderer.js` | 2426 | All UI (tabs, modals, tree, editors, detector training) |
 | `cli/flaccheck.js`, `cli/changes.js` | 126 | Standalone CLI over the same backend |
 
@@ -192,6 +194,16 @@ worth knowing:
 
 ## Key flows
 
+- **Playback (media player, phase 1)**: the renderer builds
+  `albuman-media://media/<encoded path>` from a scan-model track and feeds
+  it to a single `<audio>` element in `renderer/player-engine.js`
+  (`crossOrigin='anonymous'` — required so the custom scheme's
+  MediaElementSource, and with it the Phase-5 AnalyserNode, receives
+  samples instead of silence). Main resolves the URL against the trust
+  boundary and streams with Range support (seek). The manager shell shows
+  a mini player bar (prev/play-pause/next, seek, volume) and an album
+  banner **Play Album** button; end-of-track advances within the played
+  list. No new IPC channels — the protocol *is* the media boundary.
 - **Open library**: `loadRoot` → `library:loadCache` (instant on signature
   match) → miss → `library:scan` (incremental) → `library:saveCache`.
 - **Tag edit**: build changes → `tags:plan` diff → confirm → `tags:backup`
@@ -307,7 +319,7 @@ worth knowing:
 npm test        # node --test test/*.test.js
 ```
 
-187 tests, stdlib `node:test` only. Layout:
+206 tests, stdlib `node:test` only. Layout:
 
 | File | Covers |
 |---|---|
@@ -315,6 +327,7 @@ npm test        # node --test test/*.test.js
 | `test/tags-id3.test.js` | ID3 splicer: writes, lyrics frames, picture types, streaming store, CJS-runtime tag reading |
 | `test/remediation.test.js` | Non-MP3 write metadata preservation, cache round-trip + rename invalidation, bare-session restore |
 | `test/trust.test.js` | IPC trust boundary: root containment, traversal, dialog paths |
+| `test/media-protocol.test.js` | Playback streaming: URL build/parse, trust + extension validation, Range parsing, content types |
 | `test/backend-worker.test.js` | Worker bridge protocol, error propagation, junk-file scan, concurrency |
 | `test/incremental.test.js` | Single-decode spectrogram, incremental rescan reuse, new-file pickup |
 | `test/flaccheck-spectral.test.js` | Spectral heuristic maths: wall sign, notch gate, window matching, album-context corroboration |
