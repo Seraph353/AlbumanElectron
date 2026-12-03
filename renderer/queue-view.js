@@ -122,7 +122,11 @@ const AlbumanQueueView = (() => {
   // each host (the popout relays a command to the main window), removal
   // is always available.
   function closeQueueMenu() {
-    document.querySelectorAll('.qv-menu').forEach(m => m.remove());
+    document.querySelectorAll('.qv-menu').forEach(m => {
+      if (m.classList.contains('closing')) return;
+      m.classList.add('closing');
+      setTimeout(() => m.remove(), 110); // matches menu-out duration
+    });
   }
   function showQueueMenu(x, y, items) {
     closeQueueMenu();
@@ -136,7 +140,9 @@ const AlbumanQueueView = (() => {
       menu.appendChild(b);
     }
     document.body.appendChild(menu);
-    const r = menu.getBoundingClientRect();
+    // offsetWidth/Height ignore the running scale-in transform, so the
+    // edge clamp stays accurate during the menu-in animation
+    const r = { width: menu.offsetWidth, height: menu.offsetHeight };
     menu.style.left = `${Math.max(4, Math.min(x, window.innerWidth - r.width - 8))}px`;
     menu.style.top = `${Math.max(4, Math.min(y, window.innerHeight - r.height - 8))}px`;
     // dismiss on any click outside the menu (capture so removal cannot eat

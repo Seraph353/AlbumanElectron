@@ -41,7 +41,12 @@ function modal(html) {
   back.addEventListener('mousedown', (e) => { if (e.target === back) closeModal(); });
   return root.querySelector('.modal');
 }
-function closeModal() { $('modal-root').innerHTML = ''; }
+function closeModal() {
+  const back = document.querySelector('#modal-root .modal-back');
+  if (!back) return;
+  back.classList.add('closing');
+  setTimeout(() => back.remove(), 140); // matches modal-back-out duration
+}
 
 // ---------- Now playing sidebar (manager mode, view-only) ----------
 // The engine lives in player-engine.js. Mode separation (owner rule):
