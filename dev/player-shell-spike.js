@@ -239,6 +239,22 @@ app.whenReady().then(async () => {
   const plPlay = await run(`playerEngine.snapshot()`);
   check('clicking a playlist row starts playback from there', plPlay.queue.pos === 0 && plPlay.current.title === 'T2', plPlay.current.title);
 
+  // -- visualizer: expanded view mounts the canvas, click cycles --
+  await run(`document.getElementById('p-np-expand').click();`);
+  const viz = await run(`new Promise(res => setTimeout(() => res({
+    display: getComputedStyle(document.getElementById('p-viz')).display,
+    title: document.getElementById('p-viz').title,
+    width: document.getElementById('p-viz').width,
+  }), 300));`);
+  check('expanded view mounts the visualizer canvas', viz.display === 'block' && viz.width > 0,
+    `${viz.display} w=${viz.width}`);
+  check('visualizer title names the active renderer', /Visualizer: /.test(viz.title), viz.title);
+  const before = await run(`state.settings.visualizer || 'bars'`);
+  await run(`document.getElementById('p-viz').click();`);
+  const after = await run(`({ set: state.settings.visualizer, title: document.getElementById('p-viz').title })`);
+  check('clicking the canvas cycles the visualizer and persists',
+    before === 'bars' ? after.set === 'wave' : true, `${before} → ${after.set}`);
+
   const realErrors = errors.filter(m => !/autoplay|AudioContext|not-allowed|play\(\) failed/i.test(m));
   check('no console errors', realErrors.length === 0, realErrors.slice(0, 3).join(' | '));
 

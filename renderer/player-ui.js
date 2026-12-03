@@ -355,6 +355,22 @@ function renderQueuePanel(queue) {
   badge.textContent = String(queue.items.length);
 }
 
+// ---- visualizer (expanded view; click the canvas to cycle) ----
+let vizInst = null;
+function vizPaintTitle() {
+  if (!vizInst) return;
+  $p('p-viz').title = `Visualizer: ${vizInst.label} — click to change`;
+}
+function vizStart() {
+  vizStop();
+  vizInst = AlbumanViz.create(state.settings.visualizer || 'bars', $p('p-viz'), () => playerEngine.analyserNode());
+  vizPaintTitle();
+  vizInst.start();
+}
+function vizStop() {
+  if (vizInst) { vizInst.stop(); vizInst = null; }
+}
+
 // ---- now-playing bar + expanded view ----
 function updatePBarStatic() {
   // library root label on the nav
@@ -468,8 +484,19 @@ function wirePlayerUI() {
     api('popout:open').catch(() => {});
   };
   $p('p-queue-clear').onclick = () => playerEngine.stop();
-  $p('p-np-expand').onclick = () => { $p('p-expanded').hidden = false; };
-  $p('p-expand-close').onclick = () => { $p('p-expanded').hidden = true; };
+  $p('p-np-expand').onclick = () => { $p('p-expanded').hidden = false; vizStart(); };
+  $p('p-expand-close').onclick = () => { $p('p-expanded').hidden = true; vizStop(); };
+
+  // visualizer: click the canvas to cycle through the registry; the
+  // choice persists as the `visualizer` settings key
+  $p('p-viz').onclick = () => {
+    const cur = vizInst ? vizInst.name : (state.settings.visualizer || 'bars');
+    const nextName = AlbumanViz.next(cur);
+    state.settings.visualizer = nextName;
+    if (vizInst) vizInst.setName(nextName);
+    vizPaintTitle();
+    api('settings:merge', { visualizer: nextName }).catch(() => {});
+  };
 
   // ---- popout relay ----
   // State publisher: the engine subscription forwards snapshots to the

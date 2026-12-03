@@ -122,6 +122,7 @@ All channels return the same envelope: `{ok: true, result}` or
 | `renderer/player-ui.js` | ~420 | Player shell (mode: player): sidebar nav + browse/search views, album/artist detail, all playback control (transport, queue drawer, expanded now-playing view), queue detach/reattach popout relay (sync publisher + command dispatcher); `setMode()` switches shells and persists `primary_mode` |
 | `renderer/queue-view.js` | ~120 | Shared YTM-style queue list renderer (thumbnail per item with cached art, title/artist, click to jump, ✕ remove, drag & drop reorder via display positions) — used by both the drawer and the popout window |
 | `renderer/queue-popout.html` + `.js` | ~120 | Detachable queue popout window (WMP-style): a remote control over the engine in the main window; receives `popout:state` snapshots, sends `popout:cmd` commands; created in player mode, survives manager-mode switches, closed with the main window |
+| `renderer/visualizers.js` | ~210 | Visualizer framework (phase 5): registry of canvas-2D renderers ({name,label,draw}) over the engine's AnalyserNode — built-ins bars/wave/radial/meter; `create(name, canvas, getAnalyser)` owns the rAF loop, DPR resize and frame buffers, degrades to an idle baseline with no analyser; dual export (classic script + CJS for tests). The expanded now-playing view hosts it; clicking the canvas cycles and persists the `visualizer` settings key |
 | `cli/flaccheck.js`, `cli/changes.js` | 126 | Standalone CLI over the same backend |
 
 ## Data model
@@ -342,7 +343,7 @@ worth knowing:
 npm test        # node --test test/*.test.js
 ```
 
-251 tests, stdlib `node:test` only. Layout:
+255 tests, stdlib `node:test` only. Layout:
 
 | File | Covers |
 |---|---|
@@ -354,6 +355,7 @@ npm test        # node --test test/*.test.js
 | `test/queue-model.test.js` | Play queue: order/shuffle determinism, repeat modes, mutations (insert/remove/reorder), snapshot/restore |
 | `test/player-state.test.js` | Player session persistence: round-trip, junk validation, queue cap, corrupt-file discard |
 | `test/playlists.test.js` | Per-root playlists: CRUD, name validation, root independence, track-ref validation, M3U text |
+| `test/visualizers.test.js` | Visualizer registry: built-ins, cycle order, junk-def rejection, create fallback |
 | `test/backend-worker.test.js` | Worker bridge protocol, error propagation, junk-file scan, concurrency |
 | `test/incremental.test.js` | Single-decode spectrogram, incremental rescan reuse, new-file pickup |
 | `test/flaccheck-spectral.test.js` | Spectral heuristic maths: wall sign, notch gate, window matching, album-context corroboration |

@@ -838,7 +838,11 @@ body[data-mode="player"] #app { display: none; }
 #p-expand-close { position: absolute; top: 18px; right: 22px; font-size: 18px; color: var(--fg); background: rgba(0,0,0,.3); padding: 4px 10px; border-radius: 8px; }
 .p-expand-meta { display: flex; flex-direction: column; align-items: center; gap: 10px; }
 #p-expand-title { font-size: 22px; font-weight: 700; font-family: var(--font-head); }
-#p-viz { width: min(720px, 80vw); height: 120px; display: none; }
+#p-viz {
+  width: min(720px, 80vw); height: 120px; display: block;
+  border-radius: 10px; cursor: pointer; background: var(--card);
+  border: 1px solid var(--border);
+}
 
 /* ---- queue drawer rows (YTM-style: thumbnail, drag, ✕) ---- */
 #p-queue-list { display: flex; flex-direction: column; gap: 2px; }

@@ -19,7 +19,9 @@ behavioural spec it implements is [BACKEND.md](docs/BACKEND.md).
   tiles), per-album and per-track play actions, a now-playing bar with
   transport/seek/volume, a YouTube-Music-style queue (per-item album-art
   thumbnails, drag to reorder, click to jump, remove), and an expanded
-  now-playing view. **Playlists** are stored per library root: created,
+  now-playing view with a pluggable visualizer (spectrum bars,
+  oscilloscope, radial spectrum, level meter — click the canvas to
+  cycle; the choice persists). **Playlists** are stored per library root: created,
   renamed, reordered and deleted in the manager's ♪ Playlists tab (tracks
   added from a Tags-tab selection), played and queued in the player mode,
   exported as `.m3u`. The queue can pop out into its own always-available
@@ -218,7 +220,7 @@ stream-copies (never re-encodes) and verifies the result before publishing.
 
 | File | Purpose |
 |---|---|
-| `settings.json` | last library root, primary shell mode (`primary_mode`: manager/player), source order + custom sources, choose mode, remux-backup option, worker-thread count, UI theme (written atomically) |
+| `settings.json` | last library root, primary shell mode (`primary_mode`: manager/player), default visualizer (`visualizer`), source order + custom sources, choose mode, remux-backup option, worker-thread count, UI theme (written atomically) |
 | `library_cache-<hash>.json` | one scan cache per library root (version 5: global + per-album signatures, multi-disc `disc` field) — each root reloads instantly between starts; a legacy single `library_cache.json` is migrated on first save |
 | `flaccheck_cache-<hash>.json` | one FLAC check result cache per scanned folder — re-checks only probe new or changed files (reset via Settings) |
 | `http_cache.json` | cached online lookup results (MusicBrainz, LRCLib, Genius — 24 h TTL, capped entries; reset via Settings) |
