@@ -892,6 +892,18 @@ Orchestrator `fetch_lyrics_text(meta, allow_scraping=true)`:
    falls through to the next source.
 3. Else `not-found` (no URL).
 
+Fetch hardening (Electron port, C06): fetched synced lyrics are
+normalised before review — an `[offset:+N]` header compensates the
+stamps (`shift_lrc` by −N ms, clamp ≥ 0) and the header line is dropped;
+`parse_lrc_headers` reads `ti/ar/al/offset/length/by/tool/re`. The LRCLib
+search scorer (`score_lrc candidate`) prefers synced results, exact
+title/artist matches and duration within 2 s, and hard-skips
+karaoke/cover/tribute/"made famous by" versions unless the response
+contains nothing else (remasters are never flagged). All HTTP goes
+through the shared wrapper (per-host rate limit, `Retry-After` retry,
+24 h lookup cache). Fallback sources stay user-configurable through the
+Settings source manager.
+
 Trust contract (must preserve in any port): only `source == "lrclib"`
 auto-saves to `.lrc`; every other source (including custom LRCLib-compatible
 servers) is presented as unsaved `[review]` text plus its URL. Bulk fetching

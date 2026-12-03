@@ -45,7 +45,10 @@ behavioural spec it implements is [BACKEND.md](docs/BACKEND.md).
   MusicBrainz) share one polite HTTP layer: per-host rate limiting
   (1 req/s for MusicBrainz), `Retry-After` handling, and a day-long lookup
   cache with a reset button in Settings.
-- **Lyrics**: LRCLib (synced + plain) and Genius scraping, `.lrc` sidecars,
+- **Lyrics**: LRCLib (synced + plain) and Genius scraping with hardened
+  fetching — retried/politely rate-limited requests, cached lookups,
+  karaoke/cover-version filtering, and `[offset:…]` compensation on
+  fetched synced lyrics — `.lrc` sidecars,
   embedded USLT/SYLT lyrics, instrumental database, and a full
   embedded ↔ sidecar round-trip: copy `.lrc` → tags, copy tags → `.lrc`
   (previewed per track, refuses to overwrite an unconfirmed sidecar or

@@ -178,6 +178,72 @@ function lrclibQueryUrl(base, title, artist, album) {
 }
 
 // ---- LRCLib ----
+// Fetch hardening (C06, port of LyricMan fetch_lrc.py): LRC header
+// parsing (offset compensation), candidate scoring that skips
+// karaoke/cover/tribute versions, and preference for synced results.
+// Retries/backoff and caching live in the shared http wrapper (C10).
+const LRC_HEADER_RE = /^\s*\[([a-z]{2,8}):([^\]]*)\]\s*$/i;
+function parseLrcHeaders(text) {
+  const out = {};
+  for (const raw of String(text || '').split('\n')) {
+    const m = LRC_HEADER_RE.exec(raw);
+    if (!m) continue;
+    const key = m[1].toLowerCase(), val = m[2].trim();
+    if (key === 'offset') {
+      // [+/-]milliseconds — positive shifts lyrics earlier in most tools
+      const n = Number(val);
+      if (Number.isFinite(n)) out.offset = Math.round(n);
+    } else if (['ti', 'ar', 'al', 'length', 'by', 'tool', 're'].includes(key)) {
+      out[key] = val;
+    }
+  }
+  return out;
+}
+const TS_GROUP_RE = /\[(\d{1,3}):(\d{2})(?:[.,](\d{1,3}))?\]/g;
+// Shift every timestamp by deltaMs (positive = later). Rewrites each
+// stamp as [M:SS.xxx]; lines without stamps are untouched.
+function shiftLrc(text, deltaMs) {
+  if (!Number.isFinite(deltaMs) || deltaMs === 0) return String(text || '');
+  return String(text || '').split('\n').map((line) => {
+    if (!line.includes('[')) return line;
+    return line.replace(TS_GROUP_RE, (m, mm, ss, frac) => {
+      const ms = Number(mm) * 60000 + Number(ss) * 1000 + (frac ? Number(`0.${frac}`) * 1000 : 0);
+      const next = Math.max(0, Math.round(ms + deltaMs));
+      const M = Math.floor(next / 60000);
+      const S = Math.floor((next % 60000) / 1000);
+      const F = String(next % 1000).padStart(3, '0');
+      return `[${M}:${String(S).padStart(2, '0')}.${F}]`;
+    });
+  }).join('\n');
+}
+// Score a LRCLib search candidate (higher is better). Hard-skips
+// karaoke/cover/tribute versions (null) unless everything is one.
+function scoreLrclibCandidate(c, meta) {
+  const name = String((c && c.trackName) || '').toLowerCase();
+  const badVersion = /(karaoke|\bcover\b|tribute|made famous by|version)/.test(name) && !/(remaster)/.test(name);
+  const synced = (c.syncedLyrics && String(c.syncedLyrics).trim()) ? 1 : 0;
+  const title = String((meta && meta.title) || '').toLowerCase().trim();
+  const artist = String((meta && meta.artist) || '').toLowerCase().trim();
+  const tm = (c.trackName && title && String(c.trackName).toLowerCase() === title) ? 1 : 0;
+  const am = (c.artistName && artist && String(c.artistName).toLowerCase() === artist) ? 1 : 0;
+  let dm = 0;
+  if (c.duration != null && meta && meta.duration != null) {
+    if (Math.abs(Number(c.duration) - Number(meta.duration)) <= 2) dm = 1;
+  }
+  return { synced, score: synced * 2 + tm + am + dm, badVersion };
+}
+
+function normaliseSyncedLrc(text) {
+  let t = String(text || '');
+  const h = parseLrcHeaders(t);
+  if (h.offset) {
+    // an offset header says the stamps sit `offset` ms off; compensate
+    t = shiftLrc(t, -h.offset);
+    t = t.split('\n').filter((l) => !/^\s*\[offset:[^\]]*\]\s*$/i.test(l)).join('\n');
+  }
+  return t;
+}
+
 async function lrclibExact(base, meta) {
   const { title, artist, album, duration } = meta || {};
   if (!title || !artist || !album || duration == null) return null;
@@ -210,20 +276,11 @@ async function lrclibSearch(base, meta) {
     }
     const j = r.json;
     if (!Array.isArray(j) || !j.length) return null;
-    let best = null, bestScore = null;
-    for (const c of j) {
-      const hasSynced = (c.syncedLyrics && String(c.syncedLyrics).trim()) ? 1 : 0;
-      const tm = (c.trackName && title && String(c.trackName).toLowerCase() === String(title).toLowerCase()) ? 1 : 0;
-      const am = (c.artistName && artist && String(c.artistName).toLowerCase() === String(artist).toLowerCase()) ? 1 : 0;
-      let dm = 0;
-      if (c.duration != null && meta && meta.duration != null) {
-        if (Math.abs(Number(c.duration) - Number(meta.duration)) <= 2) dm = 1;
-      }
-      const score = [hasSynced, tm + am + dm];
-      if (!bestScore || score[0] > bestScore[0] || (score[0] === bestScore[0] && score[1] > bestScore[1])) {
-        bestScore = score; best = c;
-      }
-    }
+    const scored = j.map((c) => ({ c, ...scoreLrclibCandidate(c, meta) }));
+    const clean = scored.filter((s) => !s.badVersion);
+    const pool = clean.length ? clean : scored;
+    pool.sort((a, b) => (b.synced - a.synced) || (b.score - a.score));
+    const best = pool[0] && pool[0].c;
     if (!best) return null;
     return mapLrclib(best, base, meta);
   } catch (e) { log('Albuman.Lyrics', 'warn', `lrclib search failed: ${e.message}`); return null; }
@@ -235,7 +292,7 @@ function mapLrclib(obj, base, meta) {
     try { markInstrumental(t, a); } catch {}
     return { text: '', status: 'instrumental', source: 'lrclib', url: lrclibQueryUrl(base, meta.title, meta.artist, meta.album) };
   }
-  const synced = obj.syncedLyrics != null ? String(obj.syncedLyrics) : '';
+  const synced = obj.syncedLyrics != null ? normaliseSyncedLrc(String(obj.syncedLyrics)) : '';
   const plain = obj.plainLyrics != null ? String(obj.plainLyrics) : '';
   const text = synced.trim() ? synced : (plain.trim() ? plain : '');
   if (!text.trim()) return null;
@@ -390,6 +447,7 @@ module.exports = {
   LRCLIB_BASE, GENIUS_BASE,
   isSynced, toPlain, readLrc, writeLrc,
   maxLrcTimestampMs, overrunMs, embeddedLyricsInfo, planEmbeddedExport, exportEmbeddedToLrc,
+  parseLrcHeaders, shiftLrc, scoreLrclibCandidate, normaliseSyncedLrc,
   instrumentalKey, instrumentalSet, isInstrumental, markInstrumental, unmarkInstrumental,
   fetchLyricsText, cleanTitle, looksLikeInstrumental,
 };
