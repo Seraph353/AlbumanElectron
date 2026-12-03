@@ -631,7 +631,11 @@ function openFull() {
   if (pFullOpen) return;
   pFullOpen = true;
   document.body.dataset.pfull = '1';
-  $p('p-full').hidden = false;
+  document.body.classList.add('pfull-anim');
+  const full = $p('p-full');
+  full.classList.remove('closing');
+  full.hidden = false;
+  setTimeout(() => document.body.classList.remove('pfull-anim'), 320);
   // the drawer and the popout are redundant while the right pane shows the queue
   pQueueOpen = false;
   $p('p-queue').hidden = true;
@@ -650,9 +654,17 @@ function openFull() {
 function closeFull() {
   if (!pFullOpen) return;
   pFullOpen = false;
-  document.body.dataset.pfull = '';
-  $p('p-full').hidden = true;
   vizStop();
+  // slide the fullscreen pane back down before hiding it (matches pfull-out)
+  document.body.classList.add('pfull-anim');
+  const full = $p('p-full');
+  full.classList.add('closing');
+  setTimeout(() => {
+    full.classList.remove('closing');
+    full.hidden = true;
+    document.body.dataset.pfull = '';
+    document.body.classList.remove('pfull-anim');
+  }, 240);
 }
 function renderFullQueue(queue) {
   if (pRightTab !== 'queue') return;
