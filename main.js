@@ -325,6 +325,28 @@ handleWorker('remux:discard');
 handleWorker('changes:draft', (logPath, libRoot) => [requireUnderRoot(logPath), libRoot]);
 handleWorker('changes:append', (logPath, draft) => [requireUnderRoot(logPath), draft]);
 
+// Tag→filename rename (C01). Plans are previews (read-only). Applying
+// and undoing touch arbitrary file paths inside the library, so every
+// from/to is trust-checked here before it reaches the worker; the undo
+// session itself is re-loaded from the on-disk log (the renderer only
+// names a timestamp) and its paths are re-validated.
+handleWorker('rename:plan', (pathsIn, template) => {
+  for (const p of (pathsIn || [])) requireUnderRoot(p);
+  return [pathsIn, template];
+});
+handleWorker('rename:apply', (plans, root) => {
+  for (const p of (plans || [])) { requireUnderRoot(p.from); requireUnderRoot(p.to); }
+  return [plans, root];
+});
+handleWorker('rename:sessions');
+handleWorker('rename:undo', (ts, root) => {
+  const rename = require('./src/backend/rename');
+  const session = rename.findSession(ts);
+  if (!session) throw new Error('no such rename session');
+  for (const r of (session.renames || [])) { requireUnderRoot(r.from); requireUnderRoot(r.to); }
+  return [ts, root];
+});
+
 // ---- native dialogs (kept in main so renderer stays sandboxed) ----
 // NOTE: all channels must return { ok:true, result } via handle() — the
 // renderer unwraps that shape. Raw ipcMain.handle returns broke image

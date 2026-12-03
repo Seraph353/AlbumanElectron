@@ -19,6 +19,7 @@ const channels = [
   'calibrate:run', 'calibrate:judge', 'calibrate:learn', 'calibrate:profile', 'calibrate:save', 'calibrate:reset',
   'remux:plan', 'remux:run', 'remux:adopt', 'remux:discard',
   'changes:draft', 'changes:append',
+  'rename:plan', 'rename:apply', 'rename:sessions', 'rename:undo',
   'jobs:cancel',
   'dialog:openFolder', 'dialog:openImage',
   'shell:open', 'shell:openExternal', 'fs:readImageB64', 'fs:deleteFile',

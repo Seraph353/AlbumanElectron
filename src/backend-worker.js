@@ -109,6 +109,11 @@ const handlers = {
   'changes:draft': (logPath, libRoot) => backend.changes.draftChanges(logPath, libRoot),
   'changes:append': (logPath, draft) => backend.changes.appendDraft(logPath, draft),
 
+  'rename:plan': (pathsIn, template) => backend.rename.planRenames(pathsIn, template),
+  'rename:apply': (plans, root) => backend.rename.applyRenames(plans, root),
+  'rename:sessions': () => backend.rename.undoSessions(),
+  'rename:undo': (ts, root) => backend.rename.undoRenames(ts, root),
+
   // Generic job runner (C11). jobs:demo is the bridge test channel — it
   // paces runItems() so cancel semantics can be exercised end-to-end.
   'jobs:demo': async (items, token, emit) => {

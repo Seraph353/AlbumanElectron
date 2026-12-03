@@ -689,6 +689,7 @@ function wireTags() {
   };
   $('btn-tags-bulk').onclick = openBulkEdit;
   $('btn-tags-mb').onclick = openMusicBrainz;
+  $('btn-tags-rename').onclick = openRenameTags;
   $('btn-tags-clear').onclick = openClearField;
   $('btn-tags-pictype').onclick = openPictureType;
   $('btn-tags-lyrics').onclick = openLyricsInTags;
@@ -819,6 +820,73 @@ async function commitTagJobs(jobs) {
   state.tagTouched = new Set();
   refreshTagsTab(); renderTree();
   return `wrote ${n} file(s)`;
+}
+
+// ---------- tag→filename rename (C01) ----------
+// Plans a whole-album rename from tag values (default `{track} - {title}`),
+// previews every old→new path, and applies after confirmation. The undo
+// log lives app-side (`rename_log.json`); sessions can be reversed here.
+async function openRenameTags() {
+  const album = state.curAlbum; if (!album) return;
+  const m = modal(`<h3>Rename from Tags</h3>
+    <p class="muted">Tokens: <code>{track}</code> <code>{title}</code> <code>{artist}</code> <code>{albumartist}</code> <code>{album}</code> <code>{year}</code> — default <code>{track} - {title}</code></p>
+    <div class="row"><input id="m-tpl" value="${esc('{track} - {title}')}" style="flex:1"><button id="m-prev" class="btn">Preview</button></div>
+    <div id="m-rows" class="m-pics" style="max-height:40vh;overflow:auto"></div>
+    <div class="row"><button id="m-apply" class="primary" disabled>Apply</button><button id="m-cancel">Cancel</button></div>
+    <div id="m-err" class="status"></div><div id="m-undo" class="status"></div>`);
+  m.querySelector('#m-cancel').onclick = closeModal;
+  let plans = [];
+  const refreshUndo = async () => {
+    const sessions = await api('rename:sessions').catch(() => []);
+    const mine = sessions.filter(s => s.root === state.root && s.count > 0);
+    const box = m.querySelector('#m-undo');
+    box.innerHTML = mine.length
+      ? `<select id="m-us">${mine.map(s => `<option value="${s.ts}">${new Date(s.ts).toLocaleString()} — ${s.count} file(s)</option>`).join('')}</select> <button id="m-undo-btn" class="btn danger-ghost">Undo…</button>`
+      : '<span class="muted">no rename sessions to undo</span>';
+    const btn = box.querySelector('#m-undo-btn');
+    if (btn) btn.onclick = async () => {
+      const ts = box.querySelector('#m-us').value;
+      const r = await api('rename:undo', ts, state.root).catch(() => ({ restored: 0, errors: ['failed'] }));
+      await reloadAfterRename([]);
+      refreshUndo();
+      m.querySelector('#m-err').textContent = `restored ${r.restored} file(s)${r.errors && r.errors.length ? ' — ' + r.errors.map(e => e.error).join('; ') : ''}`;
+    };
+  };
+  refreshUndo();
+  m.querySelector('#m-prev').onclick = async () => {
+    const template = m.querySelector('#m-tpl').value;
+    const paths = (album.tracks || []).map(t => t.path);
+    const r = await api('rename:plan', paths, template).catch(() => ({ plans: [], errors: ['failed'] }));
+    plans = r.plans || [];
+    const rows = (plans.length ? plans : []).map(p =>
+      `<div>${esc(p.from.split('/').pop())} → <b>${esc(p.to.split('/').pop())}</b></div>`).join('')
+      + (r.errors || []).map(e => `<div class="muted">${esc(e.path.split('/').pop())}: ${esc(e.error)}</div>`).join('');
+    m.querySelector('#m-rows').innerHTML = rows || '<span class="muted">nothing to rename — names already match</span>';
+    m.querySelector('#m-apply').disabled = !plans.length;
+  };
+  m.querySelector('#m-apply').onclick = async () => {
+    if (!plans.length) return;
+    if (!confirm(`Rename ${plans.length} file(s)? The batch is recorded and can be undone.`)) return;
+    const r = await api('rename:apply', plans, state.root).catch(() => ({ renamed: [], errors: ['failed'] }));
+    await reloadAfterRename(r.renamed || []);
+    closeModal();
+    refreshTagsTab(); refreshLyricsTab(); renderTree();
+    $('tags-status').textContent = `renamed ${(r.renamed || []).length} file(s)${r.errors && r.errors.length ? ' — ' + r.errors.map(e => e.error).join('; ') : ''}`;
+  };
+}
+// Point the in-memory model at the new paths (reload each moved track's
+// tags from disk) and refresh the scan cache so the next start matches.
+async function reloadAfterRename(renamed) {
+  for (const r of renamed) {
+    const t = (state.curAlbum && (state.curAlbum.tracks || []).find(x => x.path === r.from)) || null;
+    if (!t) continue;
+    const fresh = await api('library:reloadTrack', r.to).catch(() => null);
+    if (fresh) { Object.assign(t, fresh); t.path = r.to; }
+  }
+  try {
+    const sig = await api('library:signature', state.root);
+    await api('library:saveCache', state.root, state.artists, sig);
+  } catch {}
 }
 
 // ---------- MusicBrainz album metadata (§5.1) ----------

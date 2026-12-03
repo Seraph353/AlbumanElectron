@@ -8,6 +8,7 @@ module.exports = {
   tags: require('./tags'),
   lyrics: require('./lyrics'),
   library: require('./library'),
+  rename: require('./rename'),
   art: require('./art'),
   mb: require('./mb'),
   repair: require('./repair'),
