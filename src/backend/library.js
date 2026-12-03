@@ -7,7 +7,10 @@ const { appdataBase, log } = require('./util');
 const tags = require('./tags');
 const lyrics = require('./lyrics');
 
-const CACHE_VERSION = 4;
+const CACHE_VERSION = 5;
+// Multi-disc (B12/C04): `CD1/`, `Disc 2/`, `disc_3` subfolders inside an
+// album folder become discs — files inside get an inferred discnumber.
+const DISC_DIR_RE = /^(?:cd|disc)[\s._-]*(\d{1,2})$/i;
 const SCANNER_EXTS = new Set(['.mp3', '.flac', '.m4a', '.aac', '.wma', '.ogg', '.opus', '.wav']);
 const ALBUM_ART_NAMES = [
   'folder.jpg', 'folder.png', 'folder.jpeg', 'cover.jpg', 'cover.png',
@@ -112,6 +115,39 @@ function lrcPathFor(audioPath) {
   return path.join(path.dirname(String(audioPath)), stem + '.lrc');
 }
 
+// Disc-aware file collection for an album folder (C04/B12): top-level
+// audio files are disc=null; files inside recognized `CD1`/`Disc 2/`
+// subfolders get that disc number. Other subdirectories keep the old
+// one-level flatten (disc=null) — non-disc grouping is left alone.
+function collectAlbumFiles(folder) {
+  const out = [];
+  let entries;
+  try { entries = fs.readdirSync(folder, { withFileTypes: true }); }
+  catch { return out; }
+  const names = sortByLower(entries.map(e => e.name));
+  const byName = new Map(entries.map(e => [e.name, e]));
+  for (const name of names) {
+    const e = byName.get(name);
+    const full = path.join(folder, name);
+    try {
+      if (e.isFile()) {
+        if (SCANNER_EXTS.has(path.extname(name).toLowerCase())) out.push({ path: full, disc: null });
+      } else if (e.isDirectory()) {
+        const discMatch = DISC_DIR_RE.exec(name);
+        const discNum = discMatch ? Number(discMatch[1]) : null;
+        let sub;
+        try { sub = fs.readdirSync(full, { withFileTypes: true }); } catch { continue; }
+        if (sub.some(s => { try { return s.isDirectory(); } catch { return false; } })) continue;
+        const subNames = sortByLower(sub.filter(s => { try { return s.isFile(); } catch { return false; } }).map(s => s.name));
+        for (const sn of subNames) {
+          if (SCANNER_EXTS.has(path.extname(sn).toLowerCase())) out.push({ path: path.join(full, sn), disc: discNum });
+        }
+      }
+    } catch {}
+  }
+  return out;
+}
+
 function audioFilesIn(folder) {
   let out = [];
   let entries;
@@ -175,7 +211,7 @@ async function scanLibrary(root) {
     const albums = [];
     for (const bname of albumNames) {
       const bfolder = path.join(afolder, bname);
-      const files = audioFilesIn(bfolder);
+      const files = collectAlbumFiles(bfolder);
       if (!files.length) continue;
       const art = findAlbumArt(bfolder);
       const cachedB = cachedAlbums.get(bfolder);
@@ -189,21 +225,24 @@ async function scanLibrary(root) {
       const tracks = [];
       for (const f of files) {
         let info = null;
-        try { info = await tags.readInfo(f); } catch (e) { info = tags.makeTagInfo(f, null, {}, [], null, false, null, String(e.message)); }
-        const cv = coreValues(f, info ? info.values : {});
-        const { lrcPath, lrcSynced: synced } = findLrc(f);
+        try { info = await tags.readInfo(f.path); } catch (e) { info = tags.makeTagInfo(f.path, null, {}, [], null, false, null, String(e.message)); }
+        const cv = coreValues(f.path, info ? info.values : {});
+        const { lrcPath, lrcSynced: synced } = findLrc(f.path);
         const key = lyrics.instrumentalKey(cv.title, cv.artist);
         tracks.push({
-          index_num: parseTrackNumber(f),
+          index_num: parseTrackNumber(f.path),
+          disc: f.disc,
           title: cv.title, artist: cv.artist, album: cv.album,
           duration: info ? info.duration : null,
-          path: String(f), lrc_path: lrcPath, lrc_synced: synced,
+          path: String(f.path), lrc_path: lrcPath, lrc_synced: synced,
           instrumental: !!(key && instrSet.has(key)),
           pending_lyrics: null, pending_source: null, pending_url: null,
           tags: info,
         });
       }
       tracks.sort((a, b) => {
+        const ad = a.disc == null ? 0 : a.disc, bd = b.disc == null ? 0 : b.disc;
+        if (ad !== bd) return ad - bd;
         const ai = a.index_num == null ? 1000000 : a.index_num;
         const bi = b.index_num == null ? 1000000 : b.index_num;
         if (ai !== bi) return ai - bi;
@@ -291,7 +330,8 @@ function trackFromPayload(t, instrSet) {
   }
   const key = lyrics.instrumentalKey(t.title, t.artist);
   return {
-    index_num: t.index_num, title: t.title, artist: t.artist, album: t.album,
+    index_num: t.index_num, disc: t.disc != null ? t.disc : null,
+    title: t.title, artist: t.artist, album: t.album,
     duration: t.duration, path: t.path, lrc_path: t.lrc_path, lrc_synced: t.lrc_synced,
     instrumental: !!(key && instrSet.has(key)),
     pending_lyrics: null, pending_source: null, pending_url: null,
@@ -339,7 +379,8 @@ async function saveLibraryCache(root, artists, signature) {
         name: b.name, folder: b.folder, artist: b.artist, art_file: b.art_file,
         sig: folderSignature(b.folder),
         tracks: (b.tracks || []).map(t => ({
-          index_num: t.index_num, title: t.title, artist: t.artist, album: t.album,
+          index_num: t.index_num, disc: t.disc != null ? t.disc : null,
+          title: t.title, artist: t.artist, album: t.album,
           duration: t.duration, path: t.path, lrc_path: t.lrc_path, lrc_synced: t.lrc_synced,
           tags: t.tags ? tags.toPayload(t.tags) : null,
         })),
@@ -389,8 +430,21 @@ async function reloadTrackTags(trackPath) {
     const key = lyrics.instrumentalKey(cv.title, cv.artist);
     instr = !!(key && lyrics.instrumentalSet().has(key));
   } catch {}
+  // disc number is inferred from the file's position inside a CD/Disc
+  // subfolder of its album (B12/C04) — re-derived on reload
+  let disc = null;
+  try {
+    const dirName = path.dirname(String(trackPath));
+    // when the file sits directly in a CD/Disc folder, the album folder
+    // is one level up
+    const albumDir = DISC_DIR_RE.test(path.basename(dirName)) ? path.dirname(dirName) : dirName;
+    const files = collectAlbumFiles(albumDir);
+    const hit = files.find(f => String(f.path) === String(trackPath));
+    if (hit) disc = hit.disc;
+  } catch {}
   return {
     index_num: parseTrackNumber(trackPath),
+    disc,
     title: cv.title, artist: cv.artist, album: cv.album,
     duration: info ? info.duration : null,
     path: String(trackPath), lrc_path: lrcPath, lrc_synced: synced,
@@ -403,6 +457,6 @@ module.exports = {
   SCANNER_EXTS: [...SCANNER_EXTS], ALBUM_ART_NAMES, ARTIST_ART_NAMES,
   findAlbumArt, findArtistArt,
   parseTrackNumber, parseTitleFromFilename, coreValues, lrcSynced, findLrc, lrcPathFor,
-  audioFilesIn, scanLibrary, albumStats, consensus, agreesOn,
+  audioFilesIn, collectAlbumFiles, scanLibrary, albumStats, consensus, agreesOn,
   folderSignature, saveLibraryCache, loadLibraryCache, reloadTrackTags, cachePath,
 };

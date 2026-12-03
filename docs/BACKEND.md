@@ -194,6 +194,14 @@ for `Track`):
   its entries sorted by `lowercase(name)` and include regular files with a
   scanned suffix. Only one level deep. Any I/O error → skip that entry (or
   return what was collected for the outer folder).
+- Multi-disc inference (Electron port, C04/B12): a subdirectory whose name
+  matches `^(cd|disc)[\s._-]*(\d{1,2})$` (case-insensitive) is a disc — its
+  files carry `disc = <that number>` instead of `null`, per-disc track
+  numbering is preserved, and scan order is disc then track number.
+  Unrecognised subfolders keep the flat one-level behaviour with
+  `disc = null`; nothing is ever written to tags by the scanner. The
+  cache payload carries `disc` (cache version 5), and the MusicBrainz
+  fill pairs on tag `discnumber` first, then the inferred `disc`.
 
 `_parse_track_number(filename)` — apply to the **file name** (with extension):
 

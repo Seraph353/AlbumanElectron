@@ -16,7 +16,9 @@ behavioural spec it implements is [BACKEND.md](docs/BACKEND.md).
 
 - **Library scan** of `<root>/<Artist>/<Album>/` with a per-root JSON
   cache and incremental rescans (only changed albums are re-read; each
-  root's cache survives restarts and root switches).
+  root's cache survives restarts and root switches). Multi-disc albums
+  (`CD1/`, `Disc 2/` subfolders) get an inferred disc number with per-disc
+  track numbering, which the MusicBrainz fill uses for release pairing.
 - **Tags**: 22-field vocabulary (title, artist, track/disc, album, dates,
   MusicBrainz ids, sort keys, …) across MP3 (ID3v2.3/2.4), FLAC/OGG/Opus
   (Vorbis), M4A/MP4 and WMA. Diff preview + confirmation before every write,
@@ -161,7 +163,7 @@ stream-copies (never re-encodes) and verifies the result before publishing.
 | File | Purpose |
 |---|---|
 | `settings.json` | last library root, source order + custom sources, choose mode, remux-backup option, worker-thread count, UI theme (written atomically) |
-| `library_cache-<hash>.json` | one scan cache per library root (version 4: global + per-album signatures) — each root reloads instantly between starts; a legacy single `library_cache.json` is migrated on first save |
+| `library_cache-<hash>.json` | one scan cache per library root (version 5: global + per-album signatures, multi-disc `disc` field) — each root reloads instantly between starts; a legacy single `library_cache.json` is migrated on first save |
 | `flaccheck_cache-<hash>.json` | one FLAC check result cache per scanned folder — re-checks only probe new or changed files (reset via Settings) |
 | `http_cache.json` | cached online lookup results (MusicBrainz, LRCLib, Genius — 24 h TTL, capped entries; reset via Settings) |
 | `instrumentals.json` | instrumental database (`artist|title` keys) |

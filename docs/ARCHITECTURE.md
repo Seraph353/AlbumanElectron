@@ -83,7 +83,7 @@ All channels return the same envelope: `{ok: true, result}` or
 | `src/trust.js` | 31 | Library-root/dialog-path tracking and path checks |
 | `src/backend-worker.js` | 126 | Worker entry: channel → backend function dispatch, base64 conversions, per-channel progress streaming |
 | `src/backend/util.js` | 91 | Config dir, atomic `settings.json` (merge-safe), rotating log |
-| `src/backend/library.js` | 400 | Scan `<root>/<Artist>/<Album>/`, per-root cache v4, incremental rescan, canonical `.lrc` path |
+| `src/backend/library.js` | ~440 | Scan `<root>/<Artist>/<Album>/`, multi-disc inference (CD1/Disc 2 → `disc`, B12/C04), per-root cache v5, incremental rescan, canonical `.lrc` path |
 | `src/backend/rename.js` | ~170 | Tag→filename rename (C01): plan from a template, per-item apply, JSON undo log with validated undo |
 | `src/backend/paths.js` | ~90 | Shared filename sanitizers/unique-name/year helpers (C13) |
 | `src/backend/tags.js` | 1191 | 22-field abstraction over 4 tag formats, ID3 splicer, backups |
@@ -128,7 +128,10 @@ Artist   name, folder, art_file, albums[]
   (always `dict[str, list[str]]`), `pictures`, `lyrics`, `duration`,
   `error`. `backend == null` means untaggable.
 
-## Cache (version 4)
+## Cache (version 5)
+
+Version 5 adds the multi-disc `disc` field on each cached track (B12/C04);
+version-4 caches are ignored and the first scan after the bump is full.
 
 One file per library root: `~/.config/albuman/library_cache-<sha1(root)>.json`,
 so switching roots keeps each root's cache and every root reloads

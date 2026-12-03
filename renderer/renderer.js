@@ -897,7 +897,11 @@ function mbLocalNum(t) {
 }
 function mbLocalDisc(t) {
   const dn = parseInt(String((((t.tags || {}).values || {}).discnumber || [])[0] || '').trim(), 10);
-  return Number.isFinite(dn) ? dn : 1;
+  if (Number.isFinite(dn)) return dn;
+  // B12/C04: the scanner infers the disc from CD1/CD2 subfolders even
+  // before any discnumber tag exists — use it for release pairing
+  if (Number.isFinite(t.disc)) return t.disc;
+  return 1;
 }
 async function openMusicBrainz() {
   const album = state.curAlbum; if (!album) return;
