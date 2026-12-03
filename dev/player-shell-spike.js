@@ -104,9 +104,22 @@ app.whenReady().then(async () => {
   // -- card art wiring: stub returns icon.png bytes for every art_file --
   const artState = await run(`new Promise(res => setTimeout(() => {
     const imgs = [...document.querySelectorAll('#p-artists .p-tile-img')];
-    res({ count: imgs.length, anyLoaded: imgs.some(i => !i.hidden) });
+    const i = imgs[0];
+    const box = i && i.getBoundingClientRect();
+    const tile = i && i.parentElement.getBoundingClientRect();
+    res({
+      count: imgs.length,
+      anyLoaded: imgs.some(i => !i.hidden),
+      // the art must be constrained to the tile (absolute inset:0 +
+      // object-fit cover) — natural-size images overflowed the page
+      cs: i ? ((c => ({ position: c.position, objectFit: c.objectFit, width: c.width, height: c.height }))(getComputedStyle(i))) : null,
+    });
   }, 400));`);
   check('card art images wired and loading via fs:readImageB64', artState.count === 1 && artState.anyLoaded, `${artState.count} img`);
+  check('card art constrained to the tile box (inset cover)', artState.cs &&
+    artState.cs.position === 'absolute' && artState.cs.objectFit === 'cover' &&
+    artState.cs.width === '100%' && artState.cs.height === '100%',
+    artState.cs ? artState.cs.position + '/' + artState.cs.objectFit + '/' + artState.cs.width : 'none');
 
   // -- queue drawer: YTM rows with thumbnails + drag wiring --
   await run(`playerEngine.play(state.artists[0].albums[0].tracks.map(t => ({ path: t.path, title: t.title, artist: t.artist, album: t.album, duration: t.duration })), 0);`);
