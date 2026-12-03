@@ -21,6 +21,7 @@ const channels = [
   'changes:draft', 'changes:append',
   'rename:plan', 'rename:apply', 'rename:sessions', 'rename:undo',
   'issues:compute', 'issues:get',
+  'export:issues', 'export:tracklist', 'export:write', 'dialog:saveFile',
   'jobs:cancel',
   'dialog:openFolder', 'dialog:openImage',
   'shell:open', 'shell:openExternal', 'fs:readImageB64', 'fs:deleteFile',

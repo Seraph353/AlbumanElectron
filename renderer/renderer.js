@@ -47,6 +47,9 @@ async function init() {
   wireToolbar(); wireTabs(); wireAlbumArt(); wireArtistArt(); wireLyrics(); wireTags(); wireUpdates();
   const rc = $('issues-recompute');
   if (rc) rc.onclick = () => refreshIssues();
+  const ex = $('issues-export');
+  if (ex) ex.onclick = openExport;
+
   try { state.settings = await api('settings:get'); } catch { state.settings = {}; }
   applyTheme(state.settings.theme);
   const last = state.settings.last_root || null;
@@ -295,6 +298,39 @@ function findTrackByPath(p) {
     if (t) return { artist, album, track: t };
   }
   return null;
+}
+// Export… (C21): issues or track lists as CSV (UTF-8 with BOM) or TXT.
+// The save path comes from the native dialog; the write channel refuses
+// anything else.
+function openExport() {
+  const m = modal(`<h3>Export…</h3>
+    <select id="m-f">
+      <option value="issues-csv">Issues — CSV (spreadsheet)</option>
+      <option value="issues-txt">Issues — TXT</option>
+      <option value="tracklist-csv">Track list (whole library) — CSV</option>
+      <option value="tracklist-txt">Track list (whole library) — TXT</option>
+    </select>
+    <div class="row"><button id="m-ok" class="primary">Save…</button><button id="m-cancel">Cancel</button></div>
+    <div id="m-err" class="status"></div>`);
+  m.querySelector('#m-cancel').onclick = closeModal;
+  m.querySelector('#m-ok').onclick = async () => {
+    const kind = m.querySelector('#m-f').value;
+    const [what, format] = kind.split('-');
+    const defaultName = `albuman-${what === 'issues' ? 'issues' : 'tracklist'}.${format}`;
+    const dest = await api('dialog:saveFile', defaultName).catch(() => null);
+    if (!dest) return;
+    const content = what === 'issues'
+      ? await api('export:issues', state.root, format).catch(() => null)
+      : await api('export:tracklist', state.artists, format, null).catch(() => null);
+    if (content == null) { m.querySelector('#m-err').textContent = 'nothing to export — recalculate the issue list first'; return; }
+    try {
+      await api('export:write', dest, content);
+      closeModal();
+      status(`exported to ${dest}`);
+    } catch (e) {
+      m.querySelector('#m-err').textContent = String((e && e.message) || e);
+    }
+  };
 }
 
 function refreshHome() {

@@ -51,6 +51,8 @@ behavioural spec it implements is [BACKEND.md](docs/BACKEND.md).
   (previewed per track, refuses to overwrite an unconfirmed sidecar or
   downgrade a synced one), plus a sync-drift check that flags embedded
   timestamps running past the audio's end.
+- **Exports**: the issue list and the whole-library track list export to
+  CSV (UTF-8 with BOM for spreadsheets) or TXT via a native save dialog.
 - **Backup browser**: every pre-write backup session is browsable with a
   per-track diff (identical / differs / missing since the backup), and any
   single track — or the whole album — can be restored from it; tag-write

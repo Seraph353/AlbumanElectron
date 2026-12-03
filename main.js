@@ -355,6 +355,32 @@ handleWorker('issues:get', (root) => {
   if (path.resolve(String(root)) !== getLibraryRoot()) throw new Error('root is not the opened library');
   return [root];
 });
+
+// Exports (C21): builders are read-only; the write goes through a
+// main-side channel that only accepts paths handed out by the save
+// dialog (never renderer-chosen ones).
+handleWorker('export:issues', (root, format) => {
+  if (path.resolve(String(root)) !== getLibraryRoot()) throw new Error('root is not the opened library');
+  return [root, format];
+});
+handleWorker('export:tracklist', (artists, format, scope) => {
+  if (!Array.isArray(artists)) throw new Error('artists model required');
+  if (format !== 'csv' && format !== 'txt') throw new Error('unknown export format');
+  return [artists, format, scope];
+});
+handle('dialog:saveFile', async (defaultName) => {
+  const r = await dialog.showSaveDialog(mainWindow, { defaultPath: String(defaultName || 'export.txt') });
+  if (r.canceled || !r.filePath) return null;
+  return rememberDialogPath(r.filePath);
+});
+handle('export:write', (p, content) => {
+  const target = path.resolve(String(p));
+  if (!isDialogPath(target)) throw new Error('export path must come from the save dialog');
+  if (typeof content !== 'string') throw new Error('content required');
+  fs.writeFileSync(target, content, 'utf8');
+  util.log('Albuman.Export', 'info', `wrote ${target}`);
+  return true;
+});
 handleWorker('rename:undo', (ts, root) => {
   const rename = require('./src/backend/rename');
   const session = rename.findSession(ts);

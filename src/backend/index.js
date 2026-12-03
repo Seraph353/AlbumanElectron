@@ -18,4 +18,5 @@ module.exports = {
   remux: require('./remux'),
   changes: require('./changes'),
   issues: require('./issues'),
+  export: require('./export'),
 };

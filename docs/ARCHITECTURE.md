@@ -70,6 +70,8 @@ handed out via native dialogs. Main enforces, *before* forwarding:
 | `tags:*`, `art:extract`/`embed`, `flaccheck:*`, `remux:*` | unrestricted by design — core function channels that only ever receive model paths (exception: `tags:browser` takes no paths at all — read-only over the app's own backup dir) |
 | `calibrate:run`/`judge`/`learn` | corpus folders from the library root or native dialogs only; `calibrate:save`/`reset` take no paths |
 | `rename:plan`/`apply`/`undo` | every from/to path inside the library root; undo sessions are re-loaded from the on-disk log (the renderer only names a timestamp) and re-validated |
+| `issues:compute`/`get`, `export:issues`/`tracklist` | root must equal the currently opened library; `export:tracklist` takes the model, no paths |
+| `export:write` | only paths handed out by the `dialog:saveFile` native dialog; content must be a string |
 
 All channels return the same envelope: `{ok: true, result}` or
 `{ok: false, error}`; the renderer's `api()` helper unwraps it.
@@ -86,6 +88,7 @@ All channels return the same envelope: `{ok: true, result}` or
 | `src/backend/library.js` | ~440 | Scan `<root>/<Artist>/<Album>/`, multi-disc inference (CD1/Disc 2 → `disc`, B12/C04), per-root cache v5, incremental rescan, canonical `.lrc` path |
 | `src/backend/rename.js` | ~170 | Tag→filename rename (C01): plan from a template, per-item apply, JSON undo log with validated undo |
 | `src/backend/issues.js` | ~90 | Persistent per-root issue lists (C05): missing/unsynced `.lrc`, incomplete tags, missing art — derived from the scan model, recomputed after fixes |
+| `src/backend/export.js` | ~110 | CSV/TXT builders for issue lists and track lists (C21); writes go through a dialog-path-only main channel |
 | `src/backend/paths.js` | ~90 | Shared filename sanitizers/unique-name/year helpers (C13) |
 | `src/backend/tags.js` | 1191 | 22-field abstraction over 4 tag formats, ID3 splicer, backups |
 | `src/backend/http.js` | ~120 | Shared HTTP wrapper (C10): per-host rate limit + Retry-After retry, timeouts, persistent lookup cache (24 h TTL, 1000 entries) |

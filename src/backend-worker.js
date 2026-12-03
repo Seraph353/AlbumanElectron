@@ -121,6 +121,20 @@ const handlers = {
   },
   'issues:get': (root) => backend.issues.loadIssues(root),
 
+  // CSV/TXT exports (C21): pure string builders over the model / the
+  // persisted issue lists; the write itself is main-side behind a
+  // dialog-path trust rule.
+  'export:issues': (root, format) => {
+    const issues = backend.issues.loadIssues(root);
+    if (!issues) throw new Error('no issue list for this root — recalculate first');
+    return format === 'txt' ? backend.export.issuesTxt(issues.issues) : backend.export.issuesCsv(issues.issues);
+  },
+  'export:tracklist': (artists, format, scope) => {
+    return format === 'txt'
+      ? backend.export.tracklistTxt(artists, scope)
+      : backend.export.tracklistCsv(artists, scope);
+  },
+
   // Generic job runner (C11). jobs:demo is the bridge test channel — it
   // paces runItems() so cancel semantics can be exercised end-to-end.
   'jobs:demo': async (items, token, emit) => {
