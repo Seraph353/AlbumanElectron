@@ -190,6 +190,48 @@ app.whenReady().then(async () => {
     check('popout window closed', popoutWin === null || popoutWin.isDestroyed());
   }
 
+  // -- back navigation: buttons + keyboard history --
+  const backState = await run(`({
+    onAlbum: document.getElementById('pview-album').classList.contains('active'),
+  })`);
+  check('still on the album view when back tests start', backState.onAlbum === true);
+  await run(`document.getElementById('p-album-back').click();`);
+  const back1 = await run(`({
+    view: document.getElementById('pview-artist').classList.contains('active') ? 'artist' : 'other',
+    name: document.getElementById('p-artist-name').textContent,
+  })`);
+  check('album back button returns to the artist page', back1.view === 'artist' && back1.name === 'Artist X', back1.view);
+  await run(`document.getElementById('p-artist-back').click();`);
+  const back2 = await run(`({
+    view: document.getElementById('pview-artists').classList.contains('active') ? 'artists' : 'other',
+  })`);
+  check('artist back button returns to the artists list', back2.view === 'artists', back2.view);
+  // keyboard: Backspace walks the same history (drill in twice, back twice)
+  await run(`
+    document.querySelector('#p-artists .p-card .p-tile-meta').click();
+    document.querySelector('#p-artist-albums .p-card .p-tile-meta').click();
+  `);
+  const deep = await run(`document.getElementById('pview-album').classList.contains('active')`);
+  check('drilled back into the album (for keyboard test)', deep === true);
+  await run(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true }));`);
+  const kb1 = await run(`document.getElementById('pview-artist').classList.contains('active')`);
+  check('Backspace goes back to the artist page', kb1 === true);
+  await run(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));`);
+  const kb2 = await run(`document.getElementById('pview-artists').classList.contains('active')`);
+  check('Escape goes back to the artists list', kb2 === true);
+  // nav jumps reset the history: Backspace from a top-level view falls home
+  await run(`
+    document.querySelector('.pnav[data-pview="albums"]').click();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true }));
+  `);
+  const kb3 = await run(`document.getElementById('pview-home').classList.contains('active')`);
+  check('nav jump resets history; Backspace falls back home', kb3 === true);
+  // typing in the search box must not trigger back
+  await run(`pshow('search'); document.getElementById('p-search').focus();`);
+  await run(`document.getElementById('p-search').dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true }));`);
+  const kb4 = await run(`document.getElementById('pview-search').classList.contains('active')`);
+  check('Backspace while typing does not navigate', kb4 === true);
+
   // -- playlists: real backend module behind stub channels --
   const pl = require(path.join(__dirname, '..', 'src', 'backend', 'playlists'));
   ipcMain.handle('playlists:list', wrap((root) => pl.listPlaylists(root)));

@@ -16,6 +16,8 @@ let pCurPlaylist = null; // selected playlist (read-only in player mode)
 let pQueueOpen = false;
 let pQueueStamp = '';
 let pPoppedOut = false; // the queue drawer is detached into the popout window
+// drill-in history for the back button / Backspace-Escape keys
+let pNavStack = [];      // [{ view, artist, album, playlist }]
 
 const $p = (id) => document.getElementById(id);
 
@@ -222,7 +224,7 @@ async function pRenderPlaylists() {
       play.title = 'Play playlist';
       play.onclick = (e) => { e.stopPropagation(); if (pl.tracks.length) { playerEngine.play(pl.tracks, 0); status(`Playing playlist "${pl.name}".`); } };
       card.appendChild(play);
-      card.onclick = () => { pCurPlaylist = { id: pl.id }; pRenderPlaylists(); };
+      card.onclick = () => { pPushState(); pCurPlaylist = { id: pl.id }; pRenderPlaylists(); };
       box.appendChild(card);
     }
   }
@@ -251,12 +253,61 @@ async function loadHeroArt(img, artFile) {
   } catch {}
 }
 
+// ---- navigation history (back button / Backspace-Escape) ----
+function pPushState() {
+  pNavStack.push({ view: pView, artist: pCurArtist, album: pCurAlbum, playlist: pCurPlaylist });
+  if (pNavStack.length > 50) pNavStack.shift();
+}
+function pGoBack() {
+  const prev = pNavStack.pop();
+  if (!prev) {
+    // nothing deeper behind — fall back to the home view
+    pCurArtist = null; pCurAlbum = null; pCurPlaylist = null;
+    pshow('home');
+    return;
+  }
+  pCurArtist = prev.artist;
+  pCurAlbum = prev.album;
+  pCurPlaylist = prev.playlist;
+  pshow(prev.view);
+}
+// keyboard back: Escape/Backspace, player mode only, never while typing
+// or with a modal open; closes the expanded view / queue drawer first
+function wirePlayerKeys() {
+  document.addEventListener('keydown', (e) => {
+    if (document.body.dataset.mode !== 'player') return;
+    if (e.key !== 'Escape' && e.key !== 'Backspace') return;
+    const t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+    if (document.getElementById('modal-root').innerHTML !== '') return;
+    if (!$p('p-expanded').hidden) {
+      $p('p-expanded').hidden = true;
+      vizStop();
+      e.preventDefault();
+      return;
+    }
+    if (pQueueOpen) {
+      pQueueOpen = false;
+      $p('p-queue').hidden = true;
+      e.preventDefault();
+      return;
+    }
+    pGoBack();
+    e.preventDefault();
+  });
+}
+
 function pOpenArtist(a) {
+  pPushState();
   pCurArtist = a;
+  pCurAlbum = null;
+  pCurPlaylist = null;
   pshow('artist');
 }
 function pOpenAlbum(entry) {
+  pPushState();
   pCurAlbum = entry;
+  pCurPlaylist = null;
   pshow('album');
 }
 
@@ -411,11 +462,15 @@ function paintTransport(prefix, s) {
 }
 
 function wirePlayerUI() {
-  // nav
+  // nav (top-level jumps clear the drill-in history)
   document.querySelectorAll('.pnav').forEach(btn => {
-    btn.onclick = () => { pCurPlaylist = null; pshow(btn.dataset.pview); };
+    btn.onclick = () => { pNavStack = []; pCurArtist = null; pCurAlbum = null; pCurPlaylist = null; pshow(btn.dataset.pview); };
   });
-  $p('p-pl-back').onclick = () => { pCurPlaylist = null; pRenderPlaylists(); };
+  // back buttons (album/artist views + playlist detail) + keyboard back
+  $p('p-artist-back').onclick = () => pGoBack();
+  $p('p-album-back').onclick = () => pGoBack();
+  $p('p-pl-back').onclick = () => pGoBack();
+  wirePlayerKeys();
   $p('p-pl-play').onclick = async () => {
     if (!pCurPlaylist || !state.root) return;
     const list = await api('playlists:list', state.root).catch(() => []);
