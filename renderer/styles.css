@@ -927,6 +927,16 @@ body[data-pfull="1"] #p-full {
 body[data-pfull="1"].pfull-anim #p-main {
   display: block; position: absolute; inset: 0; z-index: 0; overflow: hidden;
 }
+/* the nav slides out to the left while the pane rises (margin, not
+   transform, so #p-content reflows along with it — YTM-style). Its
+   occupied space is already zero when pfull-anim drops, so the
+   display:none at cleanup cannot resize anything. */
+body[data-pfull="1"].pfull-anim #p-nav {
+  display: flex;
+  margin-left: -230px;
+  overflow: hidden;
+  transition: margin-left .3s cubic-bezier(.3,.7,.25,1);
+}
 /* specificity note: must out-rank body[data-pfull="1"] #p-full above or
    the closing animation silently loses the cascade */
 body[data-pfull="1"] #p-full.closing { animation: pfull-out .24s ease forwards; }
@@ -1069,4 +1079,5 @@ body.popout-body { margin: 0; background: var(--bg-deep); color: var(--fg); font
   .btn:active, .tabbtn:active, .qv-menuitem:active, .p-tbtn:active,
   .p-tbtn.p-play:active, .p-card:active, .choices figure:active,
   #f-filters .chip:active { transform: none; }
+  body[data-pfull="1"].pfull-anim #p-nav { transition: none; margin-left: -230px; }
 }
