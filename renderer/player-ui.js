@@ -82,7 +82,7 @@ function pCard(entry, kind) {
   card.classList.add('p-card');
   const play = document.createElement('button');
   play.className = 'p-card-play';
-  play.textContent = '▶';
+  play.innerHTML = AlbumanIcons.svg('play');
   play.title = kind === 'artist'
     ? 'Shuffle-play this artist'
     : 'Play album';
@@ -279,7 +279,7 @@ async function pRenderPlaylists() {
       card.innerHTML = `<div class="p-tile-art">♪</div><div class="p-tile-meta"><div class="p-tile-title">${esc(pl.name)}</div><div class="muted">${pl.tracks.length} track(s)</div></div>`;
       const play = document.createElement('button');
       play.className = 'p-card-play';
-      play.textContent = '▶';
+      play.innerHTML = AlbumanIcons.svg('play');
       play.title = 'Play playlist';
       play.onclick = (e) => { e.stopPropagation(); if (pl.tracks.length) { playerEngine.play(pl.tracks, 0); status(`Playing playlist "${pl.name}".`); } };
       card.appendChild(play);
@@ -452,7 +452,7 @@ function pRunSearch() {
       li.innerHTML = `<span class="p-tracktitle">${esc(t.title)}</span><span class="muted">${esc(entry.album.name)} — ${esc(entry.artist.name)}</span><span class="muted p-trackdur">${pbFmt(t.duration)}</span>`;
       const acts = document.createElement('span'); acts.className = 'p-trackacts';
       const bPlay = document.createElement('button');
-      bPlay.className = 'p-mini'; bPlay.title = 'Play this album from here'; bPlay.textContent = '▶';
+      bPlay.className = 'p-mini'; bPlay.title = 'Play this album from here'; bPlay.innerHTML = AlbumanIcons.svg('play');
       bPlay.onclick = (e) => {
         e.stopPropagation();
         const idx = (entry.album.tracks || []).indexOf(t);
@@ -763,12 +763,13 @@ function wireTransport(prefix) {
   };
 }
 function paintTransport(prefix, s) {
-  $p(`${prefix}-play`).textContent = s.playing ? '⏸' : '▶';
+  // icons via the AlbumanIcons registry (report-styling §3.2)
+  $p(`${prefix}-play`).innerHTML = AlbumanIcons.svg(s.playing ? 'pause' : 'play');
   $p(`${prefix}-shuffle`).classList.toggle('on', s.queue.shuffle);
   const rep = $p(`${prefix}-repeat`);
   rep.classList.toggle('on', s.queue.repeat !== 'off');
   rep.title = `Repeat: ${s.queue.repeat}`;
-  rep.textContent = s.queue.repeat === 'one' ? '↻¹' : '↻';
+  rep.innerHTML = AlbumanIcons.svg(s.queue.repeat === 'one' ? 'repeatOne' : 'repeat');
 }
 
 function wirePlayerUI() {
@@ -1009,7 +1010,7 @@ function wirePlayerUI() {
     $p('p-dur').textContent = pbFmt(s.duration);
     if (!pSeeking) $p('p-seek').value = s.duration ? String(Math.round((s.position / s.duration) * 1000)) : '0';
     $p('p-vol').value = String(Math.round(s.volume * 100));
-    $p('p-mute').textContent = s.muted ? '🔇' : '🔊';
+    $p('p-mute').innerHTML = AlbumanIcons.svg(s.muted ? 'mute' : 'volume');
     paintTransport('p', s);
     // fullscreen player (YTM layout): title/sub always, art and lyrics
     // reload once per track change, queue repaints on stamp change

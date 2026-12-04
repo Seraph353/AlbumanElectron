@@ -172,6 +172,15 @@ Living review document. Reading order for agents:
   focus only — mouse clicks show nothing; text-entry fields keep their
   own accent-border focus styles. Prerequisite for the deferred
   keyboard-navigation item (report-findings §5.13).
+- **Unified SVG icons** (2026-12-04, report-styling §3.2,
+  owner-approved self-sourcing): `renderer/icons.js` — inline SVG
+  registry with path data from Lucide v0.469.0 (ISC), one swappable
+  `ICON_PATHS` table; JS icons via `AlbumanIcons.svg(name)`, static
+  HTML via `data-icon` markers hydrated on load. Transport, volume/
+  mute, queue chrome, card/mini plays and labelled play buttons wired
+  in the main window, popout and fullscreen pane — font-glyph
+  rendering variance across surfaces is gone. Re-skinning = edit the
+  one table.
 
 ---
 
@@ -208,11 +217,10 @@ What remains, in suggested order:
 
 1. **Styling pass (T1–T6) — findings closed** — all six
    [report-styling.md](report-styling.md) findings are fixed
-   (2026-12-04), plus the follow-system theme, themed scrollbars and
-   keyboard focus ring additions. What remains there is the §3
-   *additions* list: unified SVG icons (in progress), then owner-input
-   items (accent customization). Each is small and independently
-   commit-able.
+   (2026-12-04), plus the follow-system theme, themed scrollbars,
+   keyboard focus ring and unified SVG icon additions. What remains
+   there is the owner-input item: accent-color customization
+   (§3.6).
 2. **Watch mode (§5.4 / C12)**: auto-rescan on filesystem events. The
    only remaining Tier A candidate — deferred in earlier passes because
    refresh storms against the app's own writes (art/lyrics/sidecar

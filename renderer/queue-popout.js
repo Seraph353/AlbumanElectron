@@ -80,19 +80,19 @@ function paint(state) {
   const t = state.queue.items[state.queue.pos >= 0 ? state.queue.order[state.queue.pos] : -1];
   $qo('qo-title').textContent = t ? (t.title || '') : '—';
   $qo('qo-sub').textContent = t ? [t.artist, t.album].filter(Boolean).join(' · ') : '';
-  $qo('qo-play').textContent = state.playing ? '⏸' : '▶';
+  $qo('qo-play').innerHTML = AlbumanIcons.svg(state.playing ? 'pause' : 'play');
   $qo('qo-shuffle').classList.toggle('on', !!state.queue.shuffle);
   const rep = $qo('qo-repeat');
   rep.classList.toggle('on', state.queue.repeat !== 'off');
   rep.title = `Repeat: ${state.queue.repeat}`;
-  rep.textContent = state.queue.repeat === 'one' ? '↻¹' : '↻';
+  rep.innerHTML = AlbumanIcons.svg(state.queue.repeat === 'one' ? 'repeatOne' : 'repeat');
   $qo('qo-pos').textContent = AlbumanQueueView.fmtTime(state.position);
   $qo('qo-dur').textContent = AlbumanQueueView.fmtTime(state.duration);
   if (!qoSeeking) {
     seek.value = state.duration ? String(Math.round((state.position / state.duration) * 1000)) : '0';
   }
   $qo('qo-vol').value = String(Math.round((state.volume || 0.9) * 100));
-  $qo('qo-mute').textContent = state.muted ? '🔇' : '🔊';
+  $qo('qo-mute').innerHTML = AlbumanIcons.svg(state.muted ? 'mute' : 'volume');
   const stamp = `${state.queue.items.length}:${state.queue.pos}:${state.queue.shuffle}:${state.queue.repeat}:${state.queue.seed}`;
   if (stamp !== qoStamp) {
     qoStamp = stamp;

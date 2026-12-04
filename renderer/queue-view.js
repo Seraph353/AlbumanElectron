@@ -67,7 +67,7 @@ const AlbumanQueueView = (() => {
       const del = document.createElement('button');
       del.className = 'qv-x';
       del.title = 'Remove from queue';
-      del.textContent = '✕';
+      del.innerHTML = AlbumanIcons.svg('close');
       del.onclick = (e) => { e.stopPropagation(); handlers.onRemove(itemIdx); };
 
       li.append(img, meta, del);

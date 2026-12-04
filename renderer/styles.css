@@ -616,6 +616,14 @@ code { background: var(--bg-sunken); padding: 1px 6px; border-radius: 6px; }
    .m-pics    modal container whose content is picture rows */
 .multisel { /* marker only */ }
 .m-pics { /* marker only */ }
+
+/* ---- inline SVG icons (report-styling §3.2) ----
+   Stroke inherits currentColor; size follows the host button's font so
+   one rule scales every surface (transport, chrome, mini buttons). */
+.icon { width: 1em; height: 1em; display: inline-block; vertical-align: -.125em; flex: none; }
+.p-tbtn .icon, .qs-x .icon, .qv-x .icon { width: 15px; height: 15px; }
+.p-tbtn.p-play .icon { width: 16px; height: 16px; }
+.p-card-play .icon { width: 15px; height: 15px; }
 .toolbar-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
 .toolbar-row.wrap { align-items: center; }
 .lyrics-grid { display: grid; grid-template-columns: 1fr 260px; gap: 16px; }

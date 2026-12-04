@@ -12,8 +12,8 @@
   <header id="qo-head">
     <span class="qs-label">Queue</span>
     <div class="qo-headbtns">
-      <button id="qo-reattach" class="qs-x" title="Reattach to the player (this window closes, the queue drawer reopens)">⇲</button>
-      <button id="qo-close" class="qs-x" title="Close popout (playback continues)">✕</button>
+      <button id="qo-reattach" class="qs-x" title="Reattach to the player (this window closes, the queue drawer reopens)" data-icon="reattach"></button>
+      <button id="qo-close" class="qs-x" title="Close popout (playback continues)" data-icon="close"></button>
     </div>
   </header>
   <div id="qo-now">
@@ -24,11 +24,11 @@
     </div>
   </div>
   <div class="p-np-transport qo-transport">
-    <button id="qo-shuffle" class="p-tbtn" title="Shuffle">⤨</button>
-    <button id="qo-prev" class="p-tbtn" title="Previous">⏮</button>
-    <button id="qo-play" class="p-tbtn p-play" title="Play/Pause">▶</button>
-    <button id="qo-next" class="p-tbtn" title="Next">⏭</button>
-    <button id="qo-repeat" class="p-tbtn" title="Repeat: off">↻</button>
+    <button id="qo-shuffle" class="p-tbtn" title="Shuffle" data-icon="shuffle"></button>
+    <button id="qo-prev" class="p-tbtn" title="Previous" data-icon="prev"></button>
+    <button id="qo-play" class="p-tbtn p-play" title="Play/Pause" data-icon="play"></button>
+    <button id="qo-next" class="p-tbtn" title="Next" data-icon="next"></button>
+    <button id="qo-repeat" class="p-tbtn" title="Repeat: off" data-icon="repeat"></button>
   </div>
   <div class="p-np-seekrow">
     <span id="qo-pos" class="p-time">0:00</span>
@@ -36,11 +36,12 @@
     <span id="qo-dur" class="p-time">0:00</span>
   </div>
   <div class="qo-volrow">
-    <button id="qo-mute" class="p-tbtn" title="Mute">🔊</button>
+    <button id="qo-mute" class="p-tbtn" title="Mute" data-icon="volume"></button>
     <input id="qo-vol" type="range" min="0" max="100" value="90" aria-label="Volume">
   </div>
   <ol id="qo-list"></ol>
 </div>
+<script src="icons.js"></script>
 <script src="queue-view.js"></script>
 <script src="queue-popout.js"></script>
 </body>
