@@ -1789,11 +1789,23 @@ function resolveTheme(theme) {
   const fam = THEME_FAMILIES.find(([id]) => id === (theme || 'dark')) || THEME_FAMILIES[0];
   return fam[2][systemDark() ? 'dark' : 'light'];
 }
+// Accent override (report-styling §3.6): an optional picked colour is
+// injected as inline custom properties on <html>, which beat the
+// [data-theme] stylesheet values; unset/invalid clears them again.
+function applyAccent(resolved) {
+  const el = document.documentElement;
+  const d = AlbumanAccent.derive(state.settings.accent_color, resolved || 'dark');
+  AlbumanAccent.PROPS.forEach((p) => {
+    if (!d) el.style.removeProperty(p);
+    else el.style.setProperty(p, d[p === '--accent' ? '' : p.slice(9)]);
+  });
+}
 function applyTheme(theme) {
   const r = resolveTheme(theme);
   const t = THEMES.some(([id]) => id === r) && r !== 'dark' ? r : '';
   if (t) document.documentElement.dataset.theme = t;
   else delete document.documentElement.dataset.theme;
+  applyAccent(t);
   // Secondary surfaces follow live theme changes (T1): the queue popout
   // window listens for this and re-syncs its own palette. Fired on every
   // apply (startup, settings preview, commit) — cheap and harmless.
@@ -1867,6 +1879,11 @@ async function openSettings() {
     <label class="s-check s-threads">Theme:
       <select id="s-theme"></select>
       <span class="muted">Paper and Paper dark are ported from the moodalike palette (preview applies immediately; Cancel reverts)</span>
+    </label>
+    <label class="s-check s-threads">Accent colour:
+      <input id="s-accent" type="color" value="${/^#[0-9a-fA-F]{6}$/.test(s.accent_color || '') ? s.accent_color : '#1db954'}">
+      <button id="s-accent-reset" class="btn mini ghost">Theme default</button>
+      <span class="muted">optional — overrides the theme's accent; the tints (hover, soft, line, glow, text ink) re-derive per theme</span>
     </label>
     <h4 class="s-head">Behaviour</h4>
     <label class="s-check"><input id="s-choose" type="checkbox" ${s.choose_mode ? 'checked' : ''}> Choose mode (pick art per source instead of taking the first hit)</label>
@@ -2013,8 +2030,29 @@ async function openSettings() {
   };
   renderThemeOptions();
   sysFollow.onchange = () => { renderThemeOptions(); applyTheme(themeSel.value); };
+  // accent preview: mutate the live setting, re-apply (the derivation
+  // reads state.settings.accent_color); Cancel restores the saved value.
+  // The reset button clears the override for the pending commit too —
+  // the picker's stale value would otherwise re-save it (dataset flag).
+  const accentInput = m.querySelector('#s-accent');
+  const accentHex = () => (accentInput.dataset.cleared
+    ? null
+    : (/^#[0-9a-fA-F]{6}$/.test(accentInput.value) ? accentInput.value : null));
+  accentInput.oninput = () => {
+    delete accentInput.dataset.cleared;
+    state.settings.accent_color = accentHex();
+    applyTheme(themeSel.value);
+  };
+  m.querySelector('#s-accent-reset').onclick = () => {
+    accentInput.dataset.cleared = '1';
+    delete state.settings.accent_color;
+    applyTheme(themeSel.value);
+    // show the palette's own accent in the picker while cleared
+    accentInput.value = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+  };
   themeSel.onchange = () => applyTheme(themeSel.value); // live preview (resolved)
   m.querySelector('#m-cancel').onclick = () => {
+    state.settings.accent_color = (/^#[0-9a-fA-F]{6}$/.test(s.accent_color || '') ? s.accent_color : undefined);
     applyTheme(s.theme); // undo the preview
     closeModal();
   };
@@ -2024,6 +2062,7 @@ async function openSettings() {
       custom_sources: model.custom,
       theme: themeSel.value,
       follow_system: sysFollow.checked,
+      accent_color: accentHex() || null,
       choose_mode: m.querySelector('#s-choose').checked,
       remux_keep_backup: m.querySelector('#s-remux-backup').checked,
       worker_threads: clampThreads(Number(m.querySelector('#s-threads').value)),

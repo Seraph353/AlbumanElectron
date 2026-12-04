@@ -26,6 +26,7 @@ const POPOUT_FAMILIES = {
 };
 let qoThemeSetting = 'dark';
 let qoFollowSystem = false;
+let qoAccentColor = null;
 function qoSystemDark() {
   return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
 }
@@ -35,15 +36,24 @@ function qoResolveTheme() {
   return fam[qoSystemDark() ? 'dark' : 'light'];
 }
 function qoApplyTheme(resolved) {
+  const el = document.documentElement;
   const t = POPOUT_THEMES.includes(resolved) ? resolved : '';
-  if (t) document.documentElement.dataset.theme = t;
-  else delete document.documentElement.dataset.theme;
+  if (t) el.dataset.theme = t;
+  else delete el.dataset.theme;
+  // accent override (§3.6): inject derived tokens as inline props, or
+  // clear them so the palette's own accent shows
+  const d = AlbumanAccent.derive(qoAccentColor, resolved || 'dark');
+  AlbumanAccent.PROPS.forEach((p) => {
+    if (!d) el.style.removeProperty(p);
+    else el.style.setProperty(p, d[p === '--accent' ? '' : p.slice(9)]);
+  });
 }
 function qoThemeTick() { qoApplyTheme(qoResolveTheme()); }
 window.albuman.invoke('settings:get').then((r) => {
   if (r && r.ok && r.result) {
     qoThemeSetting = r.result.theme || 'dark';
     qoFollowSystem = !!r.result.follow_system;
+    qoAccentColor = (/^#[0-9a-fA-F]{6}$/.test(r.result.accent_color || '') ? r.result.accent_color : null);
     qoThemeTick();
   }
 }).catch(() => {});
@@ -135,6 +145,10 @@ window.albuman.on('popout:state', (state) => {
     qoFollowSystem = state.followSystem;
   }
   if (themeChanged) qoThemeTick();
+  if ('accent' in state) {
+    const acc = (/^#[0-9a-fA-F]{6}$/.test(state.accent || '') ? state.accent : null);
+    if (acc !== qoAccentColor) { qoAccentColor = acc; qoThemeTick(); }
+  }
   paint(state);
   const t = state.queue.items[state.queue.pos >= 0 ? state.queue.order[state.queue.pos] : -1];
   const art = t ? t.art : null;

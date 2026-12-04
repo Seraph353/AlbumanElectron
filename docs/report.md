@@ -185,6 +185,19 @@ Living review document. Reading order for agents:
   playlist tiles, empty lyric lines) now use registry icons too — no
   hardcoded glyphs remain outside comments. Re-skinning = edit the
   one table.
+- **Accent-color customization** (2026-12-04, report-styling §3.6;
+  owner chose one accent across all themes): an optional `accent_color`
+  in Settings (picker + "Theme default" reset, live preview / Cancel
+  revert). The other seven accent-family tokens are derived per
+  resolved palette in the new `renderer/accent.js` — hover/tip follow
+  the palette's direction, soft/line/glow/focus reuse the palette
+  alphas, text ink is auto dark/light by WCAG luminance — and injected
+  as inline custom properties on `<html>` (they beat `[data-theme]`);
+  reset clears the injection. The popout derives its own from the
+  synced settings; visualizers follow via their `--accent` read.
+  Unit-tested (`test/accent.test.js`); end-to-end verified (preview,
+  commit, relay to the popout, reset). Semantic tokens (`--ok`) stay
+  palette-owned by design. **The styling workstream is fully closed.**
 
 ---
 
@@ -219,12 +232,13 @@ advisory in the same pass; runtime dependencies are unaffected); the
 corpus harness (`node dev/spectral-validation/verify.js`) is green.
 What remains, in suggested order:
 
-1. **Styling pass (T1–T6) — findings closed** — all six
-   [report-styling.md](report-styling.md) findings are fixed
-   (2026-12-04), plus the follow-system theme, themed scrollbars,
-   keyboard focus ring and unified SVG icon additions. What remains
-   there is the owner-input item: accent-color customization
-   (§3.6).
+1. ~~**Styling pass**~~ — **fully closed (2026-12-04)**: all six
+   [report-styling.md](report-styling.md) findings fixed, plus the
+   follow-system theme, themed scrollbars, keyboard focus ring, unified
+   SVG icons and accent-color customization additions. What remains
+   there is only the owner's art-reactive background concept (needs its
+   own design pass — the accent derivation machinery it would reuse is
+   in place).
 2. **Watch mode (§5.4 / C12)**: auto-rescan on filesystem events. The
    only remaining Tier A candidate — deferred in earlier passes because
    refresh storms against the app's own writes (art/lyrics/sidecar
