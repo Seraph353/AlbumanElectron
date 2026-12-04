@@ -37,11 +37,11 @@ Overall: the 2026-12-03 theme pass (report.md §7) left the codebase in good sha
 
 ### Not noted anywhere — proposed by this audit
 
-1. **"Follow system" theme option.** There is no `nativeTheme` usage at all; a fifth THEMES entry (`system`) mapped to `prefers-color-scheme` / `nativeTheme.shouldUseDarkColors` would let the app track the desktop. The `[data-theme]` mechanism supports it cleanly.
-2. **Unified icon set.** All transport/UI controls are font glyphs (⏮ ⏭ 🔊 ⤨ ⇲ ⧉ ✕ ↻); rendering varies by system fonts across the three surfaces. Inline SVG sprites would make main window, popout and fullscreen pane pixel-identical and future-proof the transport buttons.
-3. **Global `:focus-visible` outlines.** Only the FLAC-window checkbox and text inputs have focus styles; `.btn`, `.tabbtn`, `.pnav`, `.p-tbtn`, `.qv-menuitem` have none — invisible keyboard focus across the whole app, and a prerequisite for the keyboard-nav item above.
-4. **Themed scrollbars.** Custom `::-webkit-scrollbar` rules colored from the palette; the dark UI currently shows default OS scrollbars, which are visually loud against `--bg-deep` panels.
-5. **`--shadow` elevation token** per palette (also fixes T5b).
+1. **"Follow system" theme option.** There is no `nativeTheme` usage at all; a fifth THEMES entry (`system`) mapped to `prefers-color-scheme` / `nativeTheme.shouldUseDarkColors` would let the app track the desktop. The `[data-theme]` mechanism supports it cleanly. *(open)*
+2. **Unified icon set.** All transport/UI controls are font glyphs (⏮ ⏭ 🔊 ⤨ ⇲ ⧉ ✕ ↻); rendering varies by system fonts across the three surfaces. Inline SVG sprites would make main window, popout and fullscreen pane pixel-identical and future-proof the transport buttons. *(open — owner sourcing icons)*
+3. **Global `:focus-visible` outlines.** Only the FLAC-window checkbox and text inputs have focus styles; `.btn`, `.tabbtn`, `.pnav`, `.p-tbtn`, `.qv-menuitem` have none — invisible keyboard focus across the whole app, and a prerequisite for the keyboard-nav item above. *(open — owner reviewing)*
+4. **Themed scrollbars** — **done 2026-12-04**, implemented with the standard `scrollbar-width: thin` + `scrollbar-color: var(--arrow) transparent` on `:root` (inherited everywhere; Electron 45's Chromium honours the standard properties over the `::-webkit-scrollbar` pseudos, so the one existing webkit rule was replaced by `scrollbar-width: none` on the reduced-motion lane). Verified by computed style and screenshot: thin rounded palette thumb, transparent track.
+5. ~~**`--shadow` elevation token** per palette~~ — done as part of T5b (2026-12-04).
 6. **Accent-color customization** (user-picked hue written to the theme's `--accent` family). Larger feature; needs owner input, but the token system was designed so this slots in.
 
 ## 4. Suggested order for implementation (next agent)

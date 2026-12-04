@@ -230,6 +230,11 @@
   --font-head: "Fraunces", Georgia, "Times New Roman", serif;
 }
 * { box-sizing: border-box; }
+/* themed scrollbars (report-styling §3.4): thin palette-coloured thumb
+   on a transparent track — the default OS scrollbars read loud against
+   the panels. Set on :root and inherited, so a theme switch retunes
+   every scrollbar automatically. */
+:root { scrollbar-width: thin; scrollbar-color: var(--arrow) transparent; }
 [hidden] { display: none !important; }
 html, body { height: 100%; }
 body {
@@ -584,8 +589,9 @@ body {
 }
 @media (prefers-reduced-motion: reduce) {
   .album-card .lane-scroll > span { animation: none; }
+  /* scrollbar-width: none hides it — the webkit pseudo is inert now
+     that scrollbar-color on :root overrides the webkit pseudos */
   .album-card .lane-scroll { overflow-x: auto; scrollbar-width: none; }
-  .album-card .lane-scroll::-webkit-scrollbar { display: none; }
 }
 .album-empty { color: var(--muted); font-size: 13px; }
 h3, h4 { margin: 4px 0 8px; }

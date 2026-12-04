@@ -152,6 +152,13 @@ Living review document. Reading order for agents:
   intentional unstyled markers (T6). **The T1–T6 styling findings are
   all closed** — only the report-styling.md §3 additions remain
   (1–4 agent-sized; 5–6 need owner input). 260/260 tests pass.
+- **Themed scrollbars** (2026-12-04, report-styling §3.4): standard
+  `scrollbar-width: thin` + `scrollbar-color: var(--arrow) transparent`
+  on `:root`, inherited app-wide — the default OS scrollbars read loud
+  against the panels. Electron 45 honours the standard properties over
+  the webkit pseudos, so the reduced-motion lane's hidden-scrollbar
+  rule moved to `scrollbar-width: none`. Verified by computed style
+  and screenshot.
 
 ---
 
@@ -188,10 +195,11 @@ What remains, in suggested order:
 
 1. **Styling pass (T1–T6) — findings closed** — all six
    [report-styling.md](report-styling.md) findings are fixed
-   (2026-12-04). What remains there is the §3 *additions* list:
-   follow-system theme, unified SVG icons, `:focus-visible` outlines,
-   themed scrollbars, then owner-input items (accent customization,
-   elevation refinements). Each is small and independently commit-able.
+   (2026-12-04), plus the themed-scrollbars addition. What remains
+   there is the §3 *additions* list: follow-system theme, unified SVG
+   icons (owner sourcing), `:focus-visible` outlines, then owner-input
+   items (accent customization). Each is small and independently
+   commit-able.
 2. **Watch mode (§5.4 / C12)**: auto-rescan on filesystem events. The
    only remaining Tier A candidate — deferred in earlier passes because
    refresh storms against the app's own writes (art/lyrics/sidecar
