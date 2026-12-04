@@ -142,6 +142,16 @@ Living review document. Reading order for agents:
   `.ellipsis` utility (gained `min-width:0`/`.fill`). Dynamic one-offs
   stay inline. 260/260 tests pass; spike 72 (2 pre-existing
   unchanged). Remaining: T5/T6 + additions.
+- **T5/T6 fixed** (2026-12-04, styling workstream): token cleanup — new
+  `--shadow` elevation token in all four palettes (the 7 hardcoded
+  `rgba(0,0,0,…)` box-shadows now use it) and `--viz-wash` for the
+  visualizer canvas idle wash; visualizer accent/wash are cached and
+  invalidated by the `albuman:theme` event instead of a
+  `getComputedStyle` call every frame (verified live); popout body font
+  stack aligned with the main body; `.multisel`/`.m-pics` documented as
+  intentional unstyled markers (T6). **The T1–T6 styling findings are
+  all closed** — only the report-styling.md §3 additions remain
+  (1–4 agent-sized; 5–6 need owner input). 260/260 tests pass.
 
 ---
 
@@ -176,12 +186,12 @@ advisory in the same pass; runtime dependencies are unaffected); the
 corpus harness (`node dev/spectral-validation/verify.js`) is green.
 What remains, in suggested order:
 
-1. **Styling pass (T1–T6)** — [report-styling.md](report-styling.md) is
-   the open workstream with its own suggested order; T1 (popout theming),
-   T2 (launch flash), T3 (status semantics) and T4 (inline-style dedup)
-   are done (2026-12-04) — continue with T5/T6 token cleanup, then the
-   additions (1–4; 5–6 need owner input). Each step is small and
-   independently commit-able.
+1. **Styling pass (T1–T6) — findings closed** — all six
+   [report-styling.md](report-styling.md) findings are fixed
+   (2026-12-04). What remains there is the §3 *additions* list:
+   follow-system theme, unified SVG icons, `:focus-visible` outlines,
+   themed scrollbars, then owner-input items (accent customization,
+   elevation refinements). Each is small and independently commit-able.
 2. **Watch mode (§5.4 / C12)**: auto-rescan on filesystem events. The
    only remaining Tier A candidate — deferred in earlier passes because
    refresh storms against the app's own writes (art/lyrics/sidecar

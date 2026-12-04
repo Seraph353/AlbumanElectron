@@ -133,6 +133,23 @@ const AlbumanViz = (() => {
     return names[(i + 1) % names.length] || names[0];
   }
 
+  // Theme-derived colours for the frame payload, cached (T5d:
+  // getComputedStyle every animation frame is wasteful) and invalidated
+  // on theme change (applyTheme fires albuman:theme). The literals are
+  // last-resort fallbacks for contexts with no CSS at all (unit tests).
+  let themeCache = null;
+  function themeColors() {
+    if (themeCache) return themeCache;
+    let cs = null;
+    try { cs = getComputedStyle(document.documentElement); } catch {}
+    themeCache = {
+      accent: ((cs && cs.getPropertyValue('--accent')) || '').trim() || '#1db954',
+      wash: ((cs && cs.getPropertyValue('--viz-wash')) || '').trim() || 'rgba(0,0,0,0.25)',
+    };
+    return themeCache;
+  }
+  try { window.addEventListener('albuman:theme', () => { themeCache = null; }); } catch {}
+
   // Instance: owns the canvas rAF loop. getAnalyser() is polled every
   // frame so late-created analysers (first play) are picked up.
   function create(name, canvas, getAnalyser) {
@@ -143,12 +160,7 @@ const AlbumanViz = (() => {
     const freq = new Uint8Array(1024);
     const time = new Uint8Array(1024);
 
-    function accent() {
-      try {
-        const v = getComputedStyle(document.documentElement).getPropertyValue('--accent');
-        return (v || '#1db954').trim();
-      } catch { return '#1db954'; }
-    }
+    function accent() { return themeColors().accent; }
 
     function resize() {
       const dpr = Math.max(1, window.devicePixelRatio || 1);
@@ -172,7 +184,7 @@ const AlbumanViz = (() => {
       const { w, h } = resize();
       ctx2d.clearRect(0, 0, w, h);
       // idle background wash so the canvas reads as a surface, not void
-      ctx2d.fillStyle = 'rgba(0,0,0,0.25)';
+      ctx2d.fillStyle = themeColors().wash;
       ctx2d.fillRect(0, 0, w, h);
       const an = getAnalyser();
       let fd = null, td = null;
