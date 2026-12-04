@@ -159,6 +159,19 @@ Living review document. Reading order for agents:
   the webkit pseudos, so the reduced-motion lane's hidden-scrollbar
   rule moved to `scrollbar-width: none`. Verified by computed style
   and screenshot.
+- **Follow-system theme** (2026-12-04, report-styling §3.1,
+  owner-designed shape): a "Follow system light/dark" checkbox in
+  Settings — with it on, the theme choice reduces to the Default/Paper
+  palette *families* and the light level follows the OS mode live
+  (`prefers-color-scheme` in the renderers, `nativeTheme` for main's
+  launch backgroundColor); both windows re-resolve on OS flips through
+  the existing relay. Verified end-to-end against the real `main.js`
+  (boot resolution, live flips in both windows, reduced modal choice).
+- **Keyboard focus ring** (2026-12-04, report-styling §3.3): a global
+  `:focus-visible` outline (`2px var(--accent-line)`) for keyboard
+  focus only — mouse clicks show nothing; text-entry fields keep their
+  own accent-border focus styles. Prerequisite for the deferred
+  keyboard-navigation item (report-findings §5.13).
 
 ---
 
@@ -195,9 +208,9 @@ What remains, in suggested order:
 
 1. **Styling pass (T1–T6) — findings closed** — all six
    [report-styling.md](report-styling.md) findings are fixed
-   (2026-12-04), plus the themed-scrollbars addition. What remains
-   there is the §3 *additions* list: follow-system theme, unified SVG
-   icons (owner sourcing), `:focus-visible` outlines, then owner-input
+   (2026-12-04), plus the follow-system theme, themed scrollbars and
+   keyboard focus ring additions. What remains there is the §3
+   *additions* list: unified SVG icons (in progress), then owner-input
    items (accent customization). Each is small and independently
    commit-able.
 2. **Watch mode (§5.4 / C12)**: auto-rescan on filesystem events. The

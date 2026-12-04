@@ -15,17 +15,42 @@ const cmd = (op, extra = {}) => window.albuman.invoke('popout:cmd', { op, ...ext
 // -- theme (T1): this window paints from the same stylesheet but never
 //    sees the main window's applyTheme — apply the theme itself on load
 //    (settings:get) and follow live changes through the popout:state
-//    relay (the snapshot carries a theme field). Ids mirror the
-//    non-dark entries of renderer.js's THEMES (source of truth).
+//    relay (the snapshot carries the theme field plus a followSystem
+//    flag). Follow-system resolution mirrors renderer.js's
+//    THEME_FAMILIES (source of truth); the non-dark palette ids mirror
+//    renderer.js's THEMES.
 const POPOUT_THEMES = ['light', 'paper', 'paper-dark'];
-function qoApplyTheme(theme) {
-  const t = POPOUT_THEMES.includes(theme) ? theme : '';
+const POPOUT_FAMILIES = {
+  dark: { dark: 'dark', light: 'light' },
+  paper: { dark: 'paper-dark', light: 'paper' },
+};
+let qoThemeSetting = 'dark';
+let qoFollowSystem = false;
+function qoSystemDark() {
+  return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+}
+function qoResolveTheme() {
+  if (!qoFollowSystem) return qoThemeSetting;
+  const fam = POPOUT_FAMILIES[qoThemeSetting] || POPOUT_FAMILIES.dark;
+  return fam[qoSystemDark() ? 'dark' : 'light'];
+}
+function qoApplyTheme(resolved) {
+  const t = POPOUT_THEMES.includes(resolved) ? resolved : '';
   if (t) document.documentElement.dataset.theme = t;
   else delete document.documentElement.dataset.theme;
 }
+function qoThemeTick() { qoApplyTheme(qoResolveTheme()); }
 window.albuman.invoke('settings:get').then((r) => {
-  if (r && r.ok) qoApplyTheme(r.result && r.result.theme);
+  if (r && r.ok && r.result) {
+    qoThemeSetting = r.result.theme || 'dark';
+    qoFollowSystem = !!r.result.follow_system;
+    qoThemeTick();
+  }
 }).catch(() => {});
+// OS light/dark flips re-resolve a follow-system theme live
+try {
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', qoThemeTick);
+} catch {}
 
 // -- transport --
 $qo('qo-play').onclick = () => cmd('toggle');
@@ -103,7 +128,13 @@ async function loadNowArt(artFile) {
 let lastArtFile = undefined;
 window.albuman.on('popout:state', (state) => {
   if (!state || !state.queue) return;
-  if (typeof state.theme === 'string') qoApplyTheme(state.theme);
+  let themeChanged = false;
+  if (typeof state.theme === 'string') { qoThemeSetting = state.theme; themeChanged = true; }
+  if (typeof state.followSystem === 'boolean') {
+    if (qoFollowSystem !== state.followSystem) themeChanged = true;
+    qoFollowSystem = state.followSystem;
+  }
+  if (themeChanged) qoThemeTick();
   paint(state);
   const t = state.queue.items[state.queue.pos >= 0 ? state.queue.order[state.queue.pos] : -1];
   const art = t ? t.art : null;

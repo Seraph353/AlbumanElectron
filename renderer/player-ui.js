@@ -900,8 +900,11 @@ function wirePlayerUI() {
       // own load via settings:get; live changes arrive through the relay).
       // The override carries the *applied* palette — state.settings only
       // updates on commit, so a live preview would otherwise sync stale.
+      // followSystem lets the popout re-resolve when the OS mode flips.
       theme: themeOverride !== undefined ? themeOverride
         : ((state.settings && state.settings.theme) || 'dark'),
+      followSystem: themeOverride !== undefined ? false
+        : !!(state.settings && state.settings.follow_system),
     }).catch(() => {});
   }
   // State reports for main-process consumers (MPRIS). Always published —

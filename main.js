@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, protocol } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, protocol, nativeTheme } = require('electron');
 const { Worker } = require('worker_threads');
 const path = require('path');
 const fs = require('fs');
@@ -51,12 +51,20 @@ const { setLibraryRoot, underRoot, requireUnderRoot, rememberDialogPath, isDialo
 // settings.json itself and hands each window a solid stand-in for the
 // theme's --body-bg as backgroundColor (set before loadFile paints).
 // paper/paper-dark use gradients in CSS; the flat --bg value
-// approximates them. Kept in sync with styles.css's palettes.
+// approximates them. Kept in sync with styles.css's palettes. A
+// follow-system theme resolves here too (nativeTheme — the renderer's
+// matchMedia view agrees with it).
 const THEME_BG = {
   dark: '#121212', light: '#f4f4f5', paper: '#f7f3e8', 'paper-dark': '#17161d',
 };
 function launchBackgroundColor() {
-  return THEME_BG[util.loadSettings().theme] || THEME_BG.dark;
+  const s = util.loadSettings();
+  let t = s.theme || 'dark';
+  if (s.follow_system) {
+    const dark = nativeTheme.shouldUseDarkColors;
+    t = t === 'paper' ? (dark ? 'paper-dark' : 'paper') : (dark ? 'dark' : 'light');
+  }
+  return THEME_BG[t] || THEME_BG.dark;
 }
 
 function createWindow() {

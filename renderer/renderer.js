@@ -1773,8 +1773,25 @@ const THEMES = [
   ['paper', 'Paper'],
   ['paper-dark', 'Paper dark'],
 ];
+// Follow-system (report-styling §3.1, owner design): with the
+// `follow_system` setting on, the user picks only the palette family —
+// Default or Paper — and the light level follows the OS mode live. The
+// `theme` setting then holds the family id ('dark' | 'paper'); resolve
+// maps it to the concrete palette id that [data-theme] consumes.
+const THEME_FAMILIES = [
+  ['dark', 'Default', { dark: 'dark', light: 'light' }],
+  ['paper', 'Paper', { dark: 'paper-dark', light: 'paper' }],
+];
+const systemDark = () => !!(window.matchMedia
+  && window.matchMedia('(prefers-color-scheme: dark)').matches);
+function resolveTheme(theme) {
+  if (!state.settings.follow_system) return theme;
+  const fam = THEME_FAMILIES.find(([id]) => id === (theme || 'dark')) || THEME_FAMILIES[0];
+  return fam[2][systemDark() ? 'dark' : 'light'];
+}
 function applyTheme(theme) {
-  const t = THEMES.some(([id]) => id === theme) && theme !== 'dark' ? theme : '';
+  const r = resolveTheme(theme);
+  const t = THEMES.some(([id]) => id === r) && r !== 'dark' ? r : '';
   if (t) document.documentElement.dataset.theme = t;
   else delete document.documentElement.dataset.theme;
   // Secondary surfaces follow live theme changes (T1): the queue popout
@@ -1782,6 +1799,13 @@ function applyTheme(theme) {
   // apply (startup, settings preview, commit) — cheap and harmless.
   window.dispatchEvent(new CustomEvent('albuman:theme', { detail: t || 'dark' }));
 }
+// OS light/dark flips re-resolve a follow-system theme live (the event
+// also re-syncs the popout through player-ui's relay).
+try {
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+    applyTheme(state.settings.theme);
+  });
+} catch {}
 function slugForSource(name, taken) {
   const base = String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'source';
   let id = base, n = 2;
@@ -1839,8 +1863,9 @@ async function openSettings() {
     </div>
     <div class="muted" id="s-chint"></div>
     <h4 class="s-head">Appearance</h4>
+    <label class="s-check"><input id="s-sysfollow" type="checkbox" ${s.follow_system ? 'checked' : ''}> Follow system light/dark (theme choice reduces to a palette family; the light level follows the OS mode live)</label>
     <label class="s-check s-threads">Theme:
-      <select id="s-theme">${THEMES.map(([id, label]) => `<option value="${id}"${(s.theme || 'dark') === id ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select>
+      <select id="s-theme"></select>
       <span class="muted">Paper and Paper dark are ported from the moodalike palette (preview applies immediately; Cancel reverts)</span>
     </label>
     <h4 class="s-head">Behaviour</h4>
@@ -1974,7 +1999,21 @@ async function openSettings() {
   };
 
   const themeSel = m.querySelector('#s-theme');
-  themeSel.onchange = () => applyTheme(themeSel.value); // live preview
+  const sysFollow = m.querySelector('#s-sysfollow');
+  // follow-system reduces the choice to the palette families; without
+  // it the full four-palette list is offered
+  const renderThemeOptions = () => {
+    const list = sysFollow.checked
+      ? THEME_FAMILIES.map(([id, label]) => [id, label])
+      : THEMES;
+    const cur = sysFollow.checked && !list.some(([id]) => id === (s.theme || 'dark'))
+      ? 'dark' // a concrete variant id is meaningless as a family
+      : (s.theme || 'dark');
+    themeSel.innerHTML = list.map(([id, label]) => `<option value="${id}"${cur === id ? ' selected' : ''}>${esc(label)}</option>`).join('');
+  };
+  renderThemeOptions();
+  sysFollow.onchange = () => { renderThemeOptions(); applyTheme(themeSel.value); };
+  themeSel.onchange = () => applyTheme(themeSel.value); // live preview (resolved)
   m.querySelector('#m-cancel').onclick = () => {
     applyTheme(s.theme); // undo the preview
     closeModal();
@@ -1984,6 +2023,7 @@ async function openSettings() {
     const patch = {
       custom_sources: model.custom,
       theme: themeSel.value,
+      follow_system: sysFollow.checked,
       choose_mode: m.querySelector('#s-choose').checked,
       remux_keep_backup: m.querySelector('#s-remux-backup').checked,
       worker_threads: clampThreads(Number(m.querySelector('#s-threads').value)),
