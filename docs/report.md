@@ -130,6 +130,18 @@ Living review document. Reading order for agents:
   `closed` handler: during app quit the main window's webContents can
   already be destroyed while `isDestroyed()` is still false
   ("Object has been destroyed" at the `popout:closed` send).
+- **T3/T4 fixed** (2026-12-04, styling workstream): status-line
+  semantics — the per-tab and modal `.status` elements were always
+  warning-gold; now neutral by default with `.ok`/`.warn`/`.err`
+  colour modifiers, every writer swept through
+  `setStatus`/`setModalStatus` helpers (~75 sites); inline-style dedup —
+  the repeated fake badges / modal scroll caps / left-aligned rows in
+  `renderer.js` modals replaced by `.chip.badge` (+`.chip.danger`, so
+  the backup "missing" badge actually renders danger-styled),
+  `.modal-scroll`(+`.tall`), `.row.tight`, and the existing
+  `.ellipsis` utility (gained `min-width:0`/`.fill`). Dynamic one-offs
+  stay inline. 260/260 tests pass; spike 72 (2 pre-existing
+  unchanged). Remaining: T5/T6 + additions.
 
 ---
 
@@ -165,10 +177,11 @@ corpus harness (`node dev/spectral-validation/verify.js`) is green.
 What remains, in suggested order:
 
 1. **Styling pass (T1–T6)** — [report-styling.md](report-styling.md) is
-   the open workstream with its own suggested order; T1 (popout theming)
-   and T2 (launch flash) are done (2026-12-04) — continue with T3
-   (status semantics) + T4 (inline-style dedup) as one sweep, then
-   T5/T6 token cleanup. Each step is small and independently commit-able.
+   the open workstream with its own suggested order; T1 (popout theming),
+   T2 (launch flash), T3 (status semantics) and T4 (inline-style dedup)
+   are done (2026-12-04) — continue with T5/T6 token cleanup, then the
+   additions (1–4; 5–6 need owner input). Each step is small and
+   independently commit-able.
 2. **Watch mode (§5.4 / C12)**: auto-rescan on filesystem events. The
    only remaining Tier A candidate — deferred in earlier passes because
    refresh storms against the app's own writes (art/lyrics/sidecar

@@ -495,6 +495,12 @@ body {
   background: var(--chip-bg); border: 1px solid var(--border); color: var(--fg-dim);
   border-radius: 999px; padding: 3px 12px; font-size: 12px; font-weight: 600;
 }
+/* outline badge chip (T4): no fill, inherits the surrounding colour —
+   the inline-styled fake badges in the modals used to re-invent this */
+.chip.badge { background: transparent; color: inherit; border-color: currentColor; border-radius: 8px; padding: 0 6px; }
+/* danger chip: the backup/restore "missing" badge (the old span carried
+   .danger-ghost, a button-only class, so it styled as plain text) */
+.chip.danger { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger-text); }
 .action-grid { display: flex; gap: 8px; flex-wrap: wrap; }
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; align-items: start; }
 /* Library issues card: the card hugs its content and the issue list
@@ -578,6 +584,12 @@ code { background: var(--bg-sunken); padding: 1px 6px; border-radius: 6px; }
 
 /* ---- lyrics / tags ---- */
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+/* tight row: content flows from the left instead of filling the line (T4) */
+.row.tight { justify-content: flex-start; }
+/* single-line ellipsis utility (existing) — min-width:0 lets it shrink
+   inside flex rows; .fill also stretches to absorb the spare space (T4) */
+.ellipsis { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ellipsis.fill { flex: 1; }
 .toolbar-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
 .toolbar-row.wrap { align-items: center; }
 .lyrics-grid { display: grid; grid-template-columns: 1fr 260px; gap: 16px; }
@@ -599,7 +611,11 @@ code { background: var(--bg-sunken); padding: 1px 6px; border-radius: 6px; }
   background: var(--bg-sunken); color: var(--fg); border: 1px solid var(--border);
   border-radius: 999px; padding: 8px 12px; max-width: 320px;
 }
-.status { min-height: 18px; font-size: 12px; color: var(--warn); white-space: pre-wrap; }
+/* status lines (T3): neutral by default, colour carries meaning */
+.status { min-height: 18px; font-size: 12px; color: var(--muted); white-space: pre-wrap; }
+.status.ok { color: var(--ok); }
+.status.warn { color: var(--warn-text); }
+.status.err { color: var(--danger-text); }
 #lyrics-editor {
   width: 100%; background: var(--bg-sunken); color: var(--fg);
   border: 1px solid var(--border); border-radius: 10px;
@@ -691,6 +707,10 @@ code { background: var(--bg-sunken); padding: 1px 6px; border-radius: 6px; }
 .modal td, .modal th { border: 1px solid var(--border); padding: 6px 10px; font-size: 12px; }
 .modal textarea, .modal input[type="text"], .modal input:not([type]) { width: 100%; background: var(--bg-sunken); color: var(--fg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
 .modal select { background: var(--bg-sunken); color: var(--fg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+/* modal list area that scrolls under a cap instead of stretching the
+   modal to its content height (T4; .tall raises the cap) */
+.modal-scroll { max-height: 40vh; overflow: auto; }
+.modal-scroll.tall { max-height: 45vh; }
 
 /* ---- update notifier pill (topbar) ---- */
 .btn.update-pill { background: var(--accent-soft); border-color: var(--accent-line); color: var(--ok); font-weight: 700; }
