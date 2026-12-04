@@ -1,6 +1,6 @@
 {
   "name": "albuman-electron",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "description": "Albuman — folder-based music library manager (Electron port of the Python Albuman backend)",
   "main": "main.js",
   "license": "No work can be owned when created by AI. No rights reserved.",
