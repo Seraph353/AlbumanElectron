@@ -8,12 +8,14 @@ user-facing setup see [README.md](../README.md).
 ## At a glance
 
 A single-window Electron desktop app over a folder-based music library, plus
-a standalone FLAC audit/remux CLI. Node.js, no web framework, no database.
-~6.8k lines across 3 processes; `renderer/renderer.js` and
+a standalone FLAC audit/remux CLI and a built-in media player (manager +
+player shells, queue, playlists, visualizers, MPRIS). Node.js, no web
+framework, no database. ~16.6k lines; `renderer/renderer.js` and
 `src/backend/tags.js` are the two biggest files.
 
 Dependencies: `music-metadata` (tag reading, ESM, loaded lazily via
 `src/backend/mm.js`), `node-id3` (ID3 fallback writer),
+`electron-updater` (in-app auto-update, main process only),
 `@jellybrick/dbus-next` (MPRIS media-key integration; degrades silently
 with no session bus). External binaries:
 `ffmpeg`/`ffprobe` (non-MP3 tag writes, art conversion, remux, spectrograms,
@@ -85,12 +87,13 @@ All channels return the same envelope: `{ok: true, result}` or
 
 | Module | Lines | Responsibility |
 |---|---|---|
-| `main.js` | 348 | Window, dialogs, trust checks, worker bridge, main-side channels |
+| `main.js` | ~740 | Window (+ queue popout), dialogs, trust checks, worker bridge, `albuman-media://` protocol wiring, auto-updater, MPRIS bus startup, popout relay + app-command forwarding |
 | `preload.js` | 38 | Channel allowlist; the only renderer↔main seam |
 | `src/trust.js` | 31 | Library-root/dialog-path tracking and path checks |
-| `src/backend-worker.js` | 126 | Worker entry: channel → backend function dispatch, base64 conversions, per-channel progress streaming |
+| `src/backend-worker.js` | ~195 | Worker entry: channel → backend function dispatch, base64 conversions, per-channel progress streaming |
+| `src/backend/index.js` | 25 | Barrel re-export of every backend module (worker dispatch + tests import from here) |
 | `src/backend/util.js` | 91 | Config dir, atomic `settings.json` (merge-safe), rotating log |
-| `src/backend/library.js` | ~440 | Scan `<root>/<Artist>/<Album>/`, multi-disc inference (CD1/Disc 2 → `disc`, B12/C04), per-root cache v5, incremental rescan, canonical `.lrc` path |
+| `src/backend/library.js` | ~460 | Scan `<root>/<Artist>/<Album>/`, multi-disc inference (CD1/Disc 2 → `disc`, B12/C04), per-root cache v5, incremental rescan, canonical `.lrc` path |
 | `src/backend/rename.js` | ~170 | Tag→filename rename (C01): plan from a template, per-item apply, JSON undo log with validated undo |
 | `src/backend/issues.js` | ~90 | Persistent per-root issue lists (C05): missing/unsynced `.lrc`, incomplete tags, missing art — derived from the scan model, recomputed after fixes |
 | `src/backend/export.js` | ~110 | CSV/TXT builders for issue lists and track lists (C21); writes go through a dialog-path-only main channel |
@@ -98,21 +101,20 @@ All channels return the same envelope: `{ok: true, result}` or
 | `src/backend/duplicates.js` | ~170 | Duplicates/completeness report (C02), read-only: FLAC STREAMINFO MD5 from the check cache + MB track ids group same-audio copies, quality-ranked; gappy-album classification |
 | `src/backend/trainmat.js` | ~200 | Self-calibration material generator: known-good FLACs → `[good]` copies + MP3 transcodes + `[fake]` FLAC re-encodes (ffmpeg/libmp3lame), `training-manifest.json` truth, blind judge + manifest self-correction into the existing calibration flow |
 | `src/backend/paths.js` | ~90 | Shared filename sanitizers/unique-name/year helpers (C13) |
-| `src/backend/tags.js` | 1191 | 22-field abstraction over 4 tag formats, ID3 splicer, backups |
+| `src/backend/tags.js` | 1229 | 22-field abstraction over 4 tag formats, ID3 splicer, backups |
 | `src/backend/http.js` | ~120 | Shared HTTP wrapper (C10): per-host rate limit + Retry-After retry, timeouts, persistent lookup cache (24 h TTL, 1000 entries) |
 | `src/backend/jobs.js` | ~60 | Generic long-job runner (C11): cooperative cancel by token, determinate progress with ETA, stop-after-current-item semantics; cancel broadcasts from main to every worker as a control message |
-| `src/backend/lyrics.js` | ~370 | `.lrc` sidecars, embedded↔sidecar round-trip, LRCLib/Genius chain, instrumental DB |
+| `src/backend/lyrics.js` | ~450 | `.lrc` sidecars, embedded↔sidecar round-trip, LRCLib/Genius chain, instrumental DB |
 | `src/backend/art.js` | ~525 | Art sources, download/validate, extract/embed (mkdtemp for ffmpeg); fetches route through `http.js` |
 | `src/backend/coverfix.js` | ~170 | Embedded-cover health scan/fix (C08): missing/oversized/unsupported verdicts, ≤800px JPEG re-encode via ffmpeg, front-cover embed through the backup tail |
-| `src/backend/mb.js` | ~72 | MusicBrainz release search/lookup mapped to the tag vocabulary (cached via `http.js`) |
-| `src/backend/mb.js` | 71 | MusicBrainz release search/lookup mapped to the tag vocabulary |
+| `src/backend/mb.js` | ~150 | MusicBrainz release search/lookup mapped to the tag vocabulary, candidate ranking + remembered `artist|album` mappings (C09; cached via `http.js`) |
 | `src/backend/sources.js` | 108 | Source registry; user order + custom sources from settings; `catalog()` feeds the Settings source manager |
 | `src/backend/repair.js` | 178 | ID3 TXXX/APIC repair on the splicer; read-only `scan_paths` drafts the fixes |
 | `src/backend/flaccheck.js` | 1116 | Container/codec identification, verification, spectral heuristic, spectrogram |
 | `src/backend/flaccache.js` | 90 | Per-root FLAC check result cache: size+mtime+option-strength hits, atomic save, prune, reset |
 | `src/backend/calibrate.js` | ~300 | Learns the spectral decision thresholds from a labeled corpus or from user corrections on guessed files (grid search + leave-one-out) |
 | `src/backend/spectral-profile.js` | ~60 | Persists/validates the learned profile; missing or invalid → shipped defaults |
-| `src/backend/remux.js` | 170 | Lossless remux planning/execution with MD5 verification |
+| `src/backend/remux.js` | ~230 | Lossless remux planning/execution with MD5 verification, sidecar copies + adopt/discard review flow |
 | `src/backend/changes.js` | 180 | Change-log drafting from filesystem snapshots |
 | `src/backend/mm.js` | 19 | Lazy ESM loader for music-metadata |
 | `src/updates.js` | 63 | Auto-updater helpers: release-tag normalization, GitHub compare fetch/parse for the update window's commit list (no Electron imports — unit-tested) |
@@ -120,12 +122,12 @@ All channels return the same envelope: `{ok: true, result}` or
 | `src/player/queue-model.js` | ~230 | Pure play-queue model (no Electron, no DOM): seeded deterministic shuffle, repeat off/all/one, insert-next/append/remove/reorder with current-track preservation, snapshot/restore validation; loaded as a classic script by the renderer, required by tests |
 | `src/player-state.js` | ~80 | Persistent playback session (`player_state.json`): shape validation, atomic write, corrupt-file discard; Electron-free, main handles the pathless `player:saveState`/`loadState` channels |
 | `src/mpris.js` | ~280 | MPRIS2 on the session bus (`@jellybrick/dbus-next`): org.mpris.MediaPlayer2[.Player] for desktop media keys — metadata (xesam + artUrl), interpolating Position, Seeked signal, LoopStatus/Shuffle/Volume read-write; commands map onto the `popout:cmd` relay; pure helpers unit-tested, bus wiring verified by `dev/mpris-spike.js`; degrades silently with no session bus |
-| `renderer/renderer.js` | 2426 | All UI (tabs, modals, tree, editors, detector training) |
-| `renderer/player-engine.js` | ~300 | Playback engine: one `<audio>` (albuman-media://, `crossOrigin='anonymous'`) → `MediaElementSource` → `AnalyserNode` → `GainNode`; drives the queue model; session save/restore, volume/seek/transport API, state subscription |
-| `renderer/player-ui.js` | ~420 | Player shell (mode: player): sidebar nav + browse/search views, album/artist detail, all playback control (transport, queue drawer, expanded now-playing view), queue detach/reattach popout relay (sync publisher + command dispatcher); `setMode()` switches shells and persists `primary_mode` |
-| `renderer/queue-view.js` | ~120 | Shared YTM-style queue list renderer (thumbnail per item with cached art, title/artist, click to jump, ✕ remove, drag & drop reorder via display positions) — used by both the drawer and the popout window |
-| `renderer/queue-popout.html` + `.js` | ~120 | Detachable queue popout window (WMP-style): a remote control over the engine in the main window; receives `popout:state` snapshots, sends `popout:cmd` commands; created in player mode, survives manager-mode switches, closed with the main window |
-| `renderer/visualizers.js` | ~210 | Visualizer framework (phase 5): registry of canvas-2D renderers ({name,label,draw}) over the engine's AnalyserNode — built-ins bars/wave/radial/meter; `create(name, canvas, getAnalyser)` owns the rAF loop, DPR resize and frame buffers, degrades to an idle baseline with no analyser; dual export (classic script + CJS for tests). The expanded now-playing view hosts it; clicking the canvas cycles and persists the `visualizer` settings key |
+| `renderer/renderer.js` | ~3490 | All manager UI (tabs, modals, tree, editors, detector training) + the shared `setMode()` shell switcher, fullscreen-player layout and theming |
+| `renderer/player-engine.js` | ~280 | Playback engine: one `<audio>` (albuman-media://, `crossOrigin='anonymous'`) → `MediaElementSource` → `AnalyserNode` → `GainNode`; drives the queue model; session save/restore, volume/seek/transport API, state subscription |
+| `renderer/player-ui.js` | ~1020 | Player shell (mode: player): sidebar nav + browse/search views, album/artist/playlist detail, search, navigation history (Back/forward, Escape/Backspace, Alt+arrows, mouse thumb buttons), fullscreen player with synced lyrics, all playback control (transport, queue drawer, now-playing view), queue detach/reattach popout relay (sync publisher + command dispatcher); `setMode()` switches shells and persists `primary_mode` |
+| `renderer/queue-view.js` | ~170 | Shared YTM-style queue list renderer (thumbnail per item with cached art, title/artist, click to jump, ✕ remove, drag & drop reorder + right-click menus via display positions) — used by the drawer, the fullscreen pane and the popout window |
+| `renderer/queue-popout.html` + `.js` | ~130 | Detachable queue popout window (WMP-style): a remote control over the engine in the main window; receives `popout:sync` snapshots, sends `popout:cmd` commands; created in player mode, survives manager-mode switches, closed with the main window |
+| `renderer/visualizers.js` | ~220 | Visualizer framework (phase 5): registry of canvas-2D renderers ({name,label,draw}) over the engine's AnalyserNode — built-ins bars/wave/radial/meter; `create(name, canvas, getAnalyser)` owns the rAF loop, DPR resize and frame buffers, degrades to an idle baseline with no analyser; dual export (classic script + CJS for tests). The fullscreen/now-playing view hosts it; clicking the canvas cycles and persists the `visualizer` settings key |
 | `cli/flaccheck.js`, `cli/changes.js` | 126 | Standalone CLI over the same backend |
 
 ## Data model
@@ -136,7 +138,7 @@ to answer a question.
 ```
 Artist   name, folder, art_file, albums[]
   └── Album   name, folder, artist, art_file, tracks[]
-        └── Track   index_num, title, artist, album, duration, path,
+        └── Track   index_num, title, artist, album, duration, path, disc,
                     lrc_path, lrc_synced, instrumental,
                     pending_lyrics/_source/_url, tags: TagInfo|null
 ```
@@ -144,6 +146,8 @@ Artist   name, folder, art_file, albums[]
 - `title`/`artist`/`album` are **tag values with filename/directory
   fallbacks** (`coreValues`); the same helper is reused by
   `reloadTrackTags`, so scan and refresh cannot drift.
+- `disc` is the inferred multi-disc number (`CD1`/`Disc 2` subfolders,
+  B12/C04); `null` for non-disc files. Scanner never writes tags.
 - `instrumental` and the `pending_*` fields are **UI-session state**, never
   cached; `instrumental` is recomputed from the DB on every cache load.
 - `tags: TagInfo|null` is the tag view of one file: `backend`, `values`
@@ -364,6 +368,7 @@ npm test        # node --test test/*.test.js
 | `test/incremental.test.js` | Single-decode spectrogram, incremental rescan reuse, new-file pickup |
 | `test/flaccheck-spectral.test.js` | Spectral heuristic maths: wall sign, notch gate, window matching, album-context corroboration |
 | `test/calibrate.test.js` | Threshold search (pure), profile persistence + shipped-defaults fallback, synthetic end-to-end calibration, guess & correct labeling |
+| `test/trainmat.test.js` | Training-material generator: manifest build, transcode plan, blind-judge + manifest self-correction (ffmpeg-gated) |
 | `test/followups.test.js` | B10 `lrcPathFor`, B11 `mergeSettings`, sources catalog, MB release mapping |
 | `test/remux.test.js` | Remux plan/run/verify, adopt/discard (ffmpeg-gated) |
 | `test/updates.test.js` | Auto-update helpers (offline): tag normalisation, compare fetch/parse |

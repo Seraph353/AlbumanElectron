@@ -27,12 +27,12 @@ Overall: the 2026-12-03 theme pass (report.md §7) left the codebase in good sha
 
 ## 3. Possible additions
 
-### Already noted elsewhere (docs/report.md §5/§8)
+### Already noted elsewhere
 
-- **Watch mode** (§8.1) — the riskiest remaining item.
-- **Drag-and-drop art** onto album cards (§5.11) — `art:writeFile` IPC already supports it.
-- **Keyboard navigation** for the tree/album grid (§5.13) — the tree and grids are mouse-only today; note this pairs directly with item 3 below.
-- **ReplayGain analysis** (§5.8) — ffmpeg loudnorm/replaygain filters already a dependency.
+- **Watch mode** (report.md §8.2; report-findings.md §5.4) — the riskiest remaining item.
+- **Drag-and-drop art** onto album cards (report-findings.md §5.11) — `art:writeFile` IPC already supports it.
+- **Keyboard navigation** for the tree/album grid (report-findings.md §5.13) — the tree and grids are mouse-only today; note this pairs directly with item 3 below.
+- **ReplayGain analysis** (report-findings.md §5.8) — ffmpeg loudnorm/replaygain filters already a dependency.
 - **Packaging icon** (§8.4) — owner's design choice, deliberately deferred.
 
 ### Not noted anywhere — proposed by this audit

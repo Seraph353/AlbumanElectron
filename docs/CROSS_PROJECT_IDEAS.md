@@ -24,7 +24,7 @@ Already present in AlbumanElectron, so **not** a new addition by itself:
 - MP3 TXXX/APIC repair, change-log drafting, rotating log, per-channel progress for FLAC/repair/calibration;
 - global "Bulk Actions" modal (fetch all missing lyrics LRCLib-only, download art for all albums, embed art for all albums) — **global only**, no selection or per-item source choice.
 
-The app's own roadmap is `AlbumanElectron/docs/report.md` §5 and §8; candidate IDs below point at the matching item where one exists.
+The app's own roadmap is `AlbumanElectron/docs/report.md` §8 (open items) and `AlbumanElectron/docs/report-findings.md` §5 (feature ideas); candidate IDs below point at the matching item where one exists.
 
 ## 2. Summary catalogue
 

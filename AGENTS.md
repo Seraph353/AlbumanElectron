@@ -14,10 +14,14 @@ detects lossy audio dressed up as lossless.
 - **docs/BACKEND.md** — the behavioural spec the port implements.
 - **docs/ARCHITECTURE.md** — process model, IPC trust boundary, module map,
   cache design, extension points. Read this first for orientation.
-- **docs/report.md** — the living review document. §7 records what is fixed
-  (with commit hashes), §8 lists what remains, in suggested order, and
+- **docs/report.md** — the living review document. §7 is a terse
+  append-only fix log (commit messages and diffs carry the detail —
+  entries stay short), §8 lists what remains, in suggested order, and
   what is deliberately left open. **Keep §7/§8 current when you fix a
-  finding** — the next agent starts there.
+  finding** — the next agent starts there. The frozen 2026-11-24
+  baseline review (S/B/Q/A finding ids, feature-idea rationale) lives in
+  **docs/report-findings.md**; the styling/theming audit (T1–T6) tracks
+  in **docs/report-styling.md**.
 
 ## Environment
 

@@ -1,0 +1,121 @@
+# Albuman (Electron port) — Original Review Findings (frozen 2026-11-24)
+
+**Status: historical.** This is the baseline full code review of the
+Electron port, kept verbatim so [report.md](report.md) can stay a lean
+living status document. Every finding that mattered has since been fixed
+and remediated — the fix log with commit hashes is
+[report.md §7](report.md), and what still remains is
+[report.md §8](report.md). Read this only when you need the *why* behind
+a fix or the original feature-idea list (§5). Do not edit findings here;
+they describe the tree as it stood on 2026-11-24.
+
+Review date: 2026-11-24 · Scope: full code review of the Electron port (`main.js`, `preload.js`, `src/backend/*`, `renderer/*`, `cli/*`, `test/*`, docs, packaging). No changes were made; this is a report only.
+
+Overall: this is a solid, thoughtful port. The Electron security basics are done right (contextIsolation on, nodeIntegration off, IPC channel allowlist in the preload, atomic temp-file-then-rename writes, backups before tag writes, a hand-rolled ID3 splicer that preserves foreign frames). The most serious problems are (1) a metadata-destroying tag-write path for non-MP3 files, (2) an outdated/EOL Electron, (3) predictable temp-file names in the shared system temp dir, and (4) the fact that nearly all backend work — including `ffmpeg`/`flac` subprocess calls with timeouts up to one hour — runs synchronously on the main process, freezing the UI.
+
+---
+
+## 1. Security findings
+
+| # | Severity | Location | Finding |
+|---|----------|----------|---------|
+| S1 | 🟠 High | [art.js:74-75](../src/backend/art.js#L74), [art.js:478](../src/backend/art.js#L478) | **Predictable temp files in the shared temp dir.** `encodeImage()` and `embedArt()` create `albuman-in-<Date.now()>.img`, `albuman-out-<Date.now()>.jpg`, `albuman-cover-<Date.now()>…` directly in `os.tmpdir()`. On a multi-user machine a local attacker can pre-create symlinks with the predicted name and make ffmpeg write over arbitrary files (classic /tmp symlink attack). Fix: `fs.mkdtemp()` per operation, or `crypto.randomUUID()` names with `O_EXCL` semantics. |
+| S2 | 🟠 High | [package.json:18](../package.json#L18) | **Electron 33 is end-of-life.** Electron 33 (Oct 2024) stopped receiving security updates in early 2025; the app bundles a Chromium with known unpatched CVEs. Upgrade to a supported major and pin it. |
+| S3 | 🟡 Medium | [main.js:186-192](../main.js#L186), [preload.js](../preload.js) | **Over-broad IPC surface / renderer fully trusted.** `fs:readImageB64` will base64 *any* file on disk (not just images); `shell:open`/`shell:openExternal` accept any path/URL with no scheme validation (`openExternal` on `file://`, custom schemes, etc.); `changes:append` writes arbitrary text to any path; `art:writeFile` joins a renderer-supplied `baseName` into a path (path traversal if it ever contains separators). Today the renderer is local and benign, so exploitability is low — but the whole point of contextIsolation + a channel allowlist is to not fully trust the renderer. Cheap hardening: validate `openExternal` to `https?:`, restrict file IPC to paths under the open library root, and whitelist `baseName` to `folder`/`artist`. |
+| S4 | 🟡 Medium | [lyrics.js:249-275](../src/backend/lyrics.js#L249) | **Genius scraping is fragile and ToS-hostile.** Regex-based HTML extraction of copyrighted lyrics will break on any markup change and violates Genius' terms; it also ships a spoofed browser User-Agent. Consider making it opt-in with a clear warning, or dropping it in favour of LRCLib-compatible instances. |
+| S5 | ⚪ Low | [renderer/index.html](../renderer/index.html) | **No CSP, no navigation guards.** The page has no `Content-Security-Policy` meta tag, and `main.js` installs no `will-navigate` handler or `setWindowOpenHandler`. The renderer never loads remote content and `esc()` is used consistently in `innerHTML` templates (good), so this is defense-in-depth only — but a CSP (`default-src 'self'; img-src 'self' data:`) costs one line. |
+| S6 | ⚪ Low | [main.js:66-79](../main.js#L66) | **`library:renameArtist` sanitisation is incomplete.** It strips `/` and `\` but not `..`, Windows-reserved names (`CON`, `NUL`), or trailing dots/spaces. The `existsSync` check happens to catch `..`/`.` today, but an explicit validation (reject `..`, reserved names, empty) would not depend on that accident. |
+| S7 | ⚪ Low | [util.js:41-46](../src/backend/util.js#L41), [lyrics.js:47-70](../src/backend/lyrics.js#L47) | **Non-atomic / unserialised state writes.** `saveSettings()` writes `settings.json` in place (a crash mid-write corrupts it; `changes.js` already does tmp+rename — copy that pattern), and `instrumentals.json` is read-modify-write with no lock, so two concurrent fetches can clobber each other's marks. |
+| S8 | ⚪ Low | [art.js:96-107](../src/backend/art.js#L96) | **No download size cap.** `downloadCandidate()` buffers the whole response; a misbehaving source could feed a multi-GB "image" into memory. Cap at a few MB. |
+| S9 | ⚪ Low | [sources.js](../src/backend/sources.js), [lyrics.js:289](../src/backend/lyrics.js#L289) | **Custom LRCLib `base_url` is not scheme-validated** (unlike `image_template`, which requires `http…`). Node's fetch rejects `file://`, so this is not exploitable today, but validate anyway for consistency. |
+
+Positives worth keeping: no secrets in the tree (Last.fm key comes from `LASTFM_API_KEY` env), preload channel allowlist, `contextIsolation: true` / `nodeIntegration: false`, dialogs kept in main, and the ID3 splicer's atomic publish (`tmp` + `rename`, mode preserved).
+
+---
+
+## 2. Correctness / data-integrity bugs
+
+| # | Severity | Location | Finding |
+|---|----------|----------|---------|
+| B1 | 🔴 Critical | [tags.js:701](../src/backend/tags.js#L701) | **Non-MP3 tag writes destroy unrelated metadata.** `writeTags()` for Vorbis/MP4/ASF rewrites via `ffmpeg … -map_metadata -1` and then re-adds *only the 22 canonical fields* it can read. Everything else in the container is silently deleted: `REPLAYGAIN_*`, custom Vorbis comments, embedded `LYRICS`/`UNSYNCEDLYRICS` on FLAC/OGG, non-canonical MP4/ASF atoms. Concretely: editing the genre of a FLAC that has embedded lyrics wipes the lyrics. This directly violates BACKEND.md §4 ("apply the per-format writer, then save once" — mutagen edited in place and preserved everything). Note `writeLyrics()` right next to it correctly uses `-map_metadata 0` ([tags.js:909](../src/backend/tags.js#L909)). Fix: use `-map_metadata 0` plus selective `-metadata` overrides (ffmpeg replaces only the given keys), or write Vorbis/MP4/ASF natively instead of via ffmpeg. |
+| B2 | 🟠 High | [renderer.js:857](../renderer/renderer.js#L857) | **Restore ignores the selected backup session.** `openRestore()` builds a session dropdown, reads the choice into `s`… and then calls `tags:restore` with `null`, so it always restores from the *latest* backup regardless of what the user picked. |
+| B3 | 🟠 High | [art.js:468](../src/backend/art.js#L468) | **MP3 art embed deletes all other embedded artwork.** `embedArt()` drops *every* APIC frame and adds one front cover — back covers, booklets and logotypes are lost. This contradicts the project's own splicer philosophy (repair.js and writeTags go to great lengths to preserve foreign frames). Replace only the type-3 frame, or ask. |
+| B4 | 🟡 Medium | [renderer.js:408-412](../renderer/renderer.js#L408) | **"Remove artist art" does nothing on disk.** It asks for confirmation, then only nulls the in-memory `art_file`; the file stays and reappears on the next rescan. Either delete the file (with backup/confirm) or rename the button to what it does. |
+| B5 | 🟡 Medium | [renderer.js:540-545](../renderer/renderer.js#L540) | **"Delete .lrc" is a stub** — it just tells the user to delete the file themselves. There is no IPC to delete a sidecar; add one (with confirm). |
+| B6 | 🟡 Medium | [renderer.js:975-983](../renderer/renderer.js#L975) | **Remux failures are silently swallowed.** In the FLAC window, plans that fail (`!plan.ok`, e.g. "target already exists") are `continue`d and the UI reports "remux done" regardless. No per-file success/failure list. |
+| B7 | 🟡 Medium | [library.js:236-259](../src/backend/library.js#L236) | **Cache signature misses renames.** `folderSignature()` is (file count, newest mtime). Renaming a track inside an album keeps both identical, so the stale cache is served after a rename. Include names (or a cheap hash of the sorted name list) in the signature. |
+| B8 | ⚪ Low | [renderer.js:604](../renderer/renderer.js#L604) | **Unhandled promise rejections.** `fetchSingleLyric()` (and several other handlers) have no `try/catch`; a network failure dies silently with no status update. |
+| B9 | ⚪ Low | [remux.js:145-155](../src/backend/remux.js#L145) | **Floating promise in `copyMetadata()`** — `mm.parseFile().then(...)` is never awaited and its errors are swallowed; a failed picture copy is invisible. |
+| B10 | ⚪ Low | [renderer.js:612, 634](../renderer/renderer.js#L612) | **Renderer re-derives the `.lrc` path** with `t.path.replace(/\.[^.]*$/, '.lrc')`, duplicating `findLrc()` logic in the backend — drift risk for odd filenames. Expose the backend's path or return it from the fetch. |
+| B11 | ⚪ Low | [renderer.js:859-880](../renderer/renderer.js#L859) | **Settings read-modify-write races.** `loadRoot` (writes `last_root`) and the FLAC window (writes `flac_root`) each do get→modify→set of the whole object; interleaving them can drop one key. Merge on write, or add a `settings:merge` IPC. |
+| B12 | ⚪ Low | [library.js:96-116](../src/backend/library.js#L96) | **Nested subfolders skipped.** `audioFilesIn()` ignores album subdirectories that themselves contain directories (`CD1/Extra/`), and multi-disc folders are flattened without setting `discnumber`. |
+| B13 | ⚪ Low | [main.js:164-170](../main.js#L164) | **`sniffMime` defaults to `image/jpeg`** for unknown bytes, mislabeling GIF/other data in the UI. |
+
+---
+
+## 3. Quality-of-life issues
+
+| # | Severity | Location | Finding |
+|---|----------|----------|---------|
+| Q1 | 🔴 Critical | [main.js:55-88](../main.js#L55), [tags.js:714](../src/backend/tags.js#L714), [remux.js:75](../src/backend/remux.js#L75), [flaccheck.js:395-434](../src/backend/flaccheck.js#L395) | **The UI freezes during all backend work.** The comment at main.js:55 claims handlers run "off the UI thread" — they do not; `async` functions still execute on the main process. Every scan, cache signature walk, cache JSON parse, tag write, `flac -t` verify (30-min timeout), remux (1-hour timeout) and spectrogram runs synchronously there and blocks all IPC + rendering. Only `repair:repairPaths` uses a Worker. This is the single biggest perceived-quality problem: move the backend into a `utilityProcess`/Worker (or at minimum use async `spawn` instead of `spawnSync`). |
+| Q2 | 🟠 High | [flaccheck.js:958](../src/backend/flaccheck.js#L958) | **Spectrogram spawns ffmpeg once per pixel column** — up to 720 process launches per image. Decode the whole span once and window it in memory. |
+| Q3 | 🟠 High | [library.js:150-190](../src/backend/library.js#L150) | **No incremental rescan.** Any single file change invalidates the whole-library cache and forces re-reading tags of every file. Rescan only changed albums (per-folder signatures), or watch the tree. |
+| Q4 | 🟡 Medium | [renderer.js:1005-1040](../renderer/renderer.js#L1005) | **Library-wide bulk actions have no progress and no cancel** (album-level lyrics fetch has both — reuse that pattern). |
+| Q5 | 🟡 Medium | [renderer.js:285](../renderer/renderer.js#L285) | **Album art download overwrites existing art with no confirmation** (`fetchAlbum` is always called with `overwrite=true`). |
+| Q6 | 🟡 Medium | [art.js:460-470](../src/backend/art.js#L460) | **Choice mode downloads every candidate at full size** before showing the picker. Fetch small/preview variants (iTunes/Deezer already offer sized URLs) or stream thumbnails. |
+| Q7 | 🟡 Medium | [renderer.js:425-431](../renderer/renderer.js#L425) | **Artist rename triggers a full rescan** instead of updating the model in place. |
+| Q8 | ⚪ Low | [library.js:233](../src/backend/library.js#L233) | **One global cache file** — switching library roots discards the previous cache. Key the cache by root. |
+| Q9 | ⚪ Low | [renderer.js:880-884](../renderer/renderer.js#L880) | **Settings UI only edits source order as raw comma-separated ids.** The backend supports custom LRCLib instances and image templates (`custom_sources`), but there is no UI to create them. |
+| Q10 | ⚪ Low | [renderer.js:783](../renderer/renderer.js#L783) | **"Copy tags → .lrc" is stubbed** with a message pointing at another view; `readInfo` already returns `info.lyrics`, so implementing it is trivial. |
+| Q11 | ⚪ Low | [renderer.js:775-780](../renderer/renderer.js#L775) | **Save-tags confirm preview truncates at 40 changes** with no way to see the rest (scrollable list). |
+| Q12 | ⚪ Low | [main.js:12-24](../main.js#L12) | **GPU is disabled unconditionally** unless `ALBUMAN_GPU=1`. Reasonable Mesa workaround, but auto-detect (try hardware, fall back) beats requiring an env var. |
+| Q13 | ⚪ Low | [util.js:56-72](../src/backend/util.js#L56) | **`log()` does sync `statSync`+`appendFileSync` on the main thread per call**; batch or make async once Q1 is addressed. |
+| Q14 | ⚪ Low | [preload.js](../preload.js) | **Dead IPC channels**: `shell:openExternal`, `art:validate`, `sources:ids/resolve/label`, `dialog:openFile`, `tags:readManifest`, `repair:scanFile`, `lyrics:isSynced` are exposed but never invoked by the renderer. Remove or use them. |
+
+---
+
+## 4. Architectural issues
+
+| # | Severity | Location | Finding |
+|---|----------|----------|---------|
+| A1 | 🔴 Critical | [main.js](../main.js) | **Main process is a god-thread** (same root cause as Q1). The clean target state: backend runs in a `utilityProcess`/Worker pool, main only brokers IPC, renderer stays pure DOM. The `repair-worker.js` already proves the pattern works. |
+| A2 | 🟡 Medium | [renderer.js:648-653](../renderer/renderer.js#L648), [renderer.js:96-104](../renderer/renderer.js#L96) | **Renderer duplicates backend knowledge**: `FIELD_DEFS` re-declares the 22-field vocabulary, `trackCounts()` re-implements `tags.tagMissing()`, required-keys list is copy-pasted, `.lrc` path derivation duplicated (B10). These *will* drift. Expose `tags.FIELDS` / helpers over IPC once (they're static) or generate a shared constants module. |
+| A3 | 🟡 Medium | [ARCHITECTURE.md](ARCHITECTURE.md) | **Docs describe the wrong project.** ARCHITECTURE.md documents the original Python/Tkinter app ("gui.py 3439 lines", "Linux/Fedora only"). There is no README.md at all, and ARCHITECTURE.md links to one. BACKEND.md is a good behavioural spec for the port — keep it, but rewrite ARCHITECTURE.md for the Electron app and add a README (setup, ffmpeg/flac requirements, scripts). |
+| A4 | ⚪ Low | [changes.js:12-17](../src/backend/changes.js#L12) | **`defaultDbPath()` re-implements `util.appdataBase()`** (XDG logic copy-pasted). Import from `util`. |
+| A5 | ⚪ Low | [flaccheck.js:470-486](../src/backend/flaccheck.js#L470) | **Dead code**: `fftMag()` is unused (and its bit-reversal comment admits doubt); `remux.js` `SRC_PIC_BACKEND` is unused. Delete. |
+| A6 | ⚪ Low | [package.json](../package.json) | **Not distributable.** No packaging config (electron-builder/forge), no `license`/`author`, and `allowScripts` is not a standard npm field (looks like a policy-tool artifact). Also no CI. |
+| A7 | ⚪ Low | [test/](../test) | **Thin test coverage.** Smoke + ID3 splicer tests only. The riskiest logic — `writeTags` ffmpeg path (B1), library scan/cache, art source chain, remux verification — has no tests. B1 would have been caught by a "write one field, assert others survive" test. |
+
+---
+
+## 5. Feature ideas (within the album-manager scope)
+
+Roughly in value order; all fit the existing "folder-based library, tags/art/lyrics, honesty checker" identity:
+
+1. **MusicBrainz album metadata fetch** — done (report.md §7): extended into a ranked candidate review with remembered choices (C09).
+2. **File renaming from tags** — done (C01, report.md §7): template-based with preview, collision handling and per-batch undo.
+3. **Duplicate detection** — done (C02, report.md §7): read-only report, moves deliberately deferred.
+4. **Watch mode** — still open (report.md §8 item 2); the riskiest remaining item.
+5. **Backup/undo browser** — done (C03, report.md §7): per-session per-track diff and restore.
+6. **Library health dashboard** — done (C05, report.md §7): persistent per-root issue lists on the Home tab.
+7. **Embedded lyrics round-trip** — done (C07, report.md §7): tags→.lrc export + sync-drift check.
+8. **ReplayGain/loudness analysis** — ffmpeg `loudnorm`/`replaygain` filters are already a dependency; compute and offer to store `REPLAYGAIN_*` tags.
+9. **Multi-disc awareness** — done (C04/B12, report.md §7): `CD1`/`Disc 2` inference, per-disc numbering, cache v5.
+10. **Custom sources UI** — done (see report.md §7): the Settings window is now a source manager; this item is kept for history.
+11. **Drag-and-drop art** — drop an image onto an album card to set its cover (the `art:writeFile` IPC already supports it).
+12. **Playlist export** — M3U8 export per album/artist/selection.
+13. **Keyboard navigation** — the tree/album grid is mouse-only; arrows + Enter would cost little.
+
+---
+
+## 6. Suggested priority order
+
+*(All seven items are done — see report.md §7; what remains is listed in report.md §8.)*
+
+1. **B1** — stop `writeTags` from wiping non-canonical metadata (data loss, violates the port's own spec).
+2. **S1 + S2** — mkdtemp for temp files; upgrade Electron to a supported major.
+3. **Q1/A1** — move backend off the main thread (async `spawn` at minimum; Worker/`utilityProcess` ideally).
+4. **B2, B3, B4, B5, B6** — the "button says X, app does Y" cluster; each is small.
+5. **Q3** — incremental rescan (per-album signatures) once the threading work lands.
+6. **A3/A6** — README + refreshed ARCHITECTURE.md + packaging config.
+7. Feature work from §5, starting with the MusicBrainz tag fetch.

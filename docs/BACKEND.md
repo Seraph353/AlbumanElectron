@@ -25,17 +25,29 @@ Canonical companions (do not duplicate; read first):
   corpus, failed designs, sweep numbers, lock-in rule. Do not re-tune
   thresholds.
 
-Code under description (this repository): `src/backend/util.js` (82 lines),
-`src/backend/library.js` (373), `src/backend/tags.js` (1191),
-`src/backend/sources.js` (92), `src/backend/lyrics.js` (308),
-`src/backend/art.js` (520), `src/backend/repair.js` (178),
+Code under description (this repository): `src/backend/util.js` (91),
+`src/backend/library.js` (462), `src/backend/tags.js` (1229),
+`src/backend/sources.js` (108), `src/backend/lyrics.js` (453),
+`src/backend/art.js` (522), `src/backend/repair.js` (178),
 `src/backend/flaccheck.js` (1116), `src/backend/flaccache.js` (90),
-`src/backend/remux.js` (170),
-`src/backend/changes.js` (180), plus `src/backend-worker.js` (124, IPC
-dispatch) and `cli/flaccheck.js` (101), `cli/changes.js` (25).
+`src/backend/remux.js` (226),
+`src/backend/changes.js` (180), `src/backend/rename.js` (173),
+`src/backend/issues.js` (96), `src/backend/export.js` (102),
+`src/backend/duplicates.js` (145), `src/backend/playlists.js` (146),
+`src/backend/paths.js` (82), `src/backend/http.js` (138),
+`src/backend/jobs.js` (59), `src/backend/mb.js` (149),
+`src/backend/coverfix.js` (147), `src/backend/trainmat.js` (196),
+`src/backend/calibrate.js` (299), `src/backend/spectral-profile.js` (48),
+plus `src/backend-worker.js` (194, IPC dispatch) and `cli/flaccheck.js`
+(101), `cli/changes.js` (25). The media player's backend side
+(`src/player/queue-model.js`, `src/player-state.js`,
+`src/media-protocol.js`, `src/mpris.js`) is specified in §14.
 
 Dependencies (this port): `music-metadata` (tag reading), `node-id3`
-(ID3 fallback writer), Node's built-in `fetch` (HTTP). External binaries:
+(ID3 fallback writer), `electron-updater` (packaged auto-update, main
+process only), `@jellybrick/dbus-next` (MPRIS; degrades silently with no
+session bus), Node's built-in `fetch` (HTTP, wrapped by `http.js`).
+External binaries:
 `ffmpeg`/`ffprobe` (non-MP3 tag writes via stream-copy, decode, MD5,
 spectral, remux, art conversion), `flac` (optional `flac -t` verifier).
 OS: Linux, `$XDG_CONFIG_HOME` or `~/.config/albuman`. The tag library is
@@ -117,13 +129,16 @@ with “create parents as needed, no error if exists”; ignore creation errors.
 
 | Path | Format / behaviour |
 |---|---|
-| `settings.json` | JSON object. Known keys: `last_root` (string path), window geometry/zoom, sash fractions, `lyrics_sources`/`album_art_sources`/`artist_art_sources` (ordered string id lists), `custom_sources` (array of objects), `choose_mode` (boolean), `remux_keep_backup` (boolean, default false — GUI preference: whether adopting a remux preserves the replaced original as `*.container-backup`; the backend default of `adopt_remux` stays `keep_backup=true`), `repair_backup` (boolean, default true — GUI preference: whether the repair flow copies files into a backup session before applying fixes; the repair module itself never makes backups), `worker_threads` (integer, default 1, clamped 1–16 — GUI preference: size of the backend worker pool in main; 1 = a single worker, the original behaviour; heavy per-file work such as FLAC probing additionally accepts a per-call concurrency), `theme` (string, GUI-only UI palette: `dark` default, `light`, `paper`/`paper-dark` ported from the moodalike project; applied as `[data-theme]` on `<html>` in the renderer, anything unknown falls back to dark). Load returns `{}` on missing file, parse error, or non-object JSON. Save overwrites with indented (2-space) UTF-8 JSON; swallow errors. Re-read from disk on every access — no in-process cache. |
-| `library_cache.json` | See §3. Single slot, one library. |
+| `settings.json` | JSON object. Known keys: `last_root` (string path), window geometry/zoom, sash fractions, `lyrics_sources`/`album_art_sources`/`artist_art_sources` (ordered string id lists), `custom_sources` (array of objects), `choose_mode` (boolean), `remux_keep_backup` (boolean, default false — GUI preference: whether adopting a remux preserves the replaced original as `*.container-backup`; the backend default of `adopt_remux` stays `keep_backup=true`), `repair_backup` (boolean, default true — GUI preference: whether the repair flow copies files into a backup session before applying fixes; the repair module itself never makes backups), `worker_threads` (integer, default 1, clamped 1–16 — GUI preference: size of the backend worker pool in main; 1 = a single worker, the original behaviour; heavy per-file work such as FLAC probing additionally accepts a per-call concurrency), `theme` (string, GUI-only UI palette: `dark` default, `light`, `paper`/`paper-dark` ported from the moodalike project; applied as `[data-theme]` on `<html>` in the renderer, anything unknown falls back to dark), `primary_mode` (string, `manager` default or `player` — which shell the single window loads at startup; both switch live at runtime), `visualizer` (string, name of the now-playing canvas visualizer; unknown names fall back to the first built-in). Load returns `{}` on missing file, parse error, or non-object JSON. Save overwrites with indented (2-space) UTF-8 JSON; swallow errors. Re-read from disk on every access — no in-process cache. |
+| `library_cache-<hash>.json` | One file per library root (sha1 of the resolved root path, first 16 hex chars); see §3.3. A legacy single-file `library_cache.json` is still read when its `root` matches (and removed once that root's per-root file is saved). |
 | `flaccheck_cache-<hash>.json` | One file per scanned root (sha1 of the resolved path, first 16 hex chars). `{cache_version:1, root, files:{<path>:{size, mtime_ms, verify, deep, report}}}` — the FLAC check's result cache; see §9. Reset via the `flaccheck:resetCache` channel (deletes every such file). |
 | `instrumentals.json` | `{"entries": {"<artist\|title>": {"title":…, "artist":…}}}`. Key = `lowercase(trim(artist)) + "\|" + lowercase(trim(title))` (artist first, original-case values preserved). See §6. |
 | `backups/<YYYYmmdd-HHMMSS>[-N]/` + `manifest.json` | File copies mirroring library tree + `{relative-path: absolute-source-path}` manifest. Keep max 5 sessions (delete oldest by name, newest-first sort). See §4.8. |
 | `albuman.log` | Rotating file, max 1 000 000 bytes × 3 backups, UTF-8, format `%(asctime)s [%(levelname)s] %(name)s: %(message)s` (timestamp, level in brackets, logger name, message), level INFO, no propagation to parent loggers. Remove null handlers; add the rotating handler once. |
 | `.albuman_change_state.json` (repository root) | `{"version":1,"libraries":{"<absolute-root>":{"albums":{…}}}}`. See §11. |
+| `player_state.json` | Persistent playback session (media player §14): `{root, queue, current, position, shuffle, repeat, volume, …}` — shape-validated, atomic write, corrupt files discarded, queue capped at 2000. Written by the pathless `player:saveState` channel; load discards junk instead of wedging launches. |
+| `playlists-<hash>.json` | One per library root (same sha1 scheme as the library cache); see §14. Corrupt store tolerated (returns empty; next save recovers). |
+| `rename_log.json`, `mb_mappings.json`, per-root issue/export state | Feature stores for the rename undo (C01), remembered MusicBrainz mappings (C09) and issue lists (C05); each module owns its file, see the module map in ARCHITECTURE.md. |
 
 - `default_music_root()`: return `~/Music` if it exists and is a directory,
   else absent/null. Convenience default only.
@@ -266,16 +281,19 @@ not instrumental.
 - `names` = the counted files' names, sorted, joined with `\x01` — so a
   rename (same count, same mtimes) still changes the signature.
 
-`save_library_cache(root, artists, signature)` — JSON object:
+`save_library_cache(root, artists, signature)` — one file per library
+root, `library_cache-<sha1(resolved root) first 16 hex>.json` under the
+config dir, containing the JSON object:
 
 ```json
-{"root": "<root as string>", "cache_version": 4,
+{"root": "<root as string>", "cache_version": 5,
  "signature": [count, mtime, names],
  "artists": [{"name":…, "folder":…,"art_file":…|"null","albums":[
    {"name":…, "folder":…, "artist":…, "art_file":…,
     "sig": [count, mtime, names],
     "tracks":[{"index_num":…,"title":…,"artist":…,"album":…,"duration":…,
-      "path":…, "lrc_path":…|"null", "lrc_synced":…,
+      "path":…, "disc": <integer|null>, "lrc_path":…|"null",
+      "lrc_synced":…,
       "tags": <TagInfo payload>|null}]}]}]}
 ```
 
@@ -1921,6 +1939,72 @@ day/month/2-digit-year → `date(2000+YY, MM, DD)`. Database path:
   in settings.
 - The tag module is the sole tag gateway (except repair reuses image
   validation and art reuses the ASF picture builder/parser).
+
+---
+
+## 14. Media player backend (owner-requested feature; §7 phases 1–6)
+
+Contracts the playback feature imposes on the backend/config side. The
+UI work (manager/player shells, fullscreen view, popout) is out of scope
+here; the owner's **mode-separation rule** is, though: playlist
+*editing* lives only in the manager mode — the player mode reads and
+plays.
+
+- **Streaming protocol** `albuman-media://media/<fully percent-encoded
+  absolute path>`: registered in main as `standard`/`secure`/
+  `corsEnabled` (a Web Audio `MediaElementSource` needs a CORS-clean
+  source or the AnalyserNode sees silence). Every request is
+  re-validated in main against the trust boundary: path inside the
+  opened library root **and** a Chromium-decodable audio extension
+  (`.flac .mp3 .m4a .mp4 .aac .ogg .opus .wav`; `.ape`, `.tta`, … →
+  403). Response: `200` full body (byte-exact), `206` partial with
+  `Content-Range` (open, suffix and byte ranges; seek is exact), `416`
+  unsatisfiable. Pure logic (URL build/parse, validation, Range parsing,
+  content types) is Electron-free in `src/media-protocol.js` and
+  unit-tested; only `protocol.handle()` wiring lives in main.
+- **Play queue model** (`src/player/queue-model.js`, pure — no Electron,
+  no DOM; loaded as a classic script by the renderer, required by
+  tests): items plus a display-order permutation; seeded deterministic
+  shuffle (Fisher–Yates over mulberry32, current track pinned to the
+  front of the shuffled order); repeat off/all/one; insert-next /
+  append / remove / reorder (`swapOrder`, `moveOrder`) preserving the
+  current track; snapshot/restore with strict validation.
+- **Persistent session** `player_state.json` (`src/player-state.js`):
+  `{root, queue:{items:[{path,title,artist,album,duration}…],
+  order:[…]}}` (renderer-supplied extras ride along). Queue capped at
+  2000 items; item paths must be absolute strings; shape-validated,
+  atomic tmp+rename write; a corrupt file is discarded (and deleted) so
+  it cannot wedge future launches. Pathless `player:saveState`/
+  `player:loadState` main channels (no trust rule — the file location is
+  fixed in main; track paths re-validate at play time via the protocol,
+  so a stale queue outside the current root just 403s). Sessions are
+  per-root: a saved state restores only under its own root, paused, and
+  restoring never autoplays.
+- **Playlists** (`src/backend/playlists.js`): one
+  `playlists-<sha1(root) first 16 hex>.json` per library root (the Q8
+  per-root idiom — the module owns its file; the renderer passes root +
+  data, never a path, so the channels need no trust rules). Track refs
+  are validated and stripped to `{path,title,artist,album,duration}`
+  and re-validated at play time by the protocol. Name validation: 1–120
+  chars, case-insensitive duplicate names refused; caps 200 playlists /
+  2000 tracks; corrupt store tolerated (returns empty; next save
+  recovers). `m3uText()` builds EXTM3U text; the write goes through the
+  dialog-only `export:write` channel (§12-style: never a
+  renderer-chosen path).
+- **MPRIS2** (`src/mpris.js`, `@jellybrick/dbus-next`): exposes
+  `org.mpris.MediaPlayer2` + `.Player` on the session bus as
+  `org.mpris.MediaPlayer2.albuman` — Play/Pause/PlayPause/Stop/Next/
+  Previous/Seek/SetPosition, read-write LoopStatus/Shuffle/Volume,
+  interpolating Position, the Seeked signal, full xesam metadata
+  (title/artist/album, `mpris:length`, `artUrl` as a `file://` URL).
+  Commands route onto the existing `popout:cmd` relay (one engine, one
+  command path). No session bus or a dead connection logs a warning and
+  the app runs unchanged — media keys are a bonus, never a requirement.
+
+Tests: `test/media-protocol.test.js`, `test/queue-model.test.js`,
+`test/player-state.test.js`, `test/playlists.test.js`,
+`test/mpris.test.js` (pure helpers; bus wiring verified live by
+`dev/mpris-spike.js`, not part of CI).
 
 ---
 
