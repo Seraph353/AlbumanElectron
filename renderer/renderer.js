@@ -1806,24 +1806,28 @@ function applyTheme(theme) {
   if (t) document.documentElement.dataset.theme = t;
   else delete document.documentElement.dataset.theme;
   applyAccent(t);
-  // Ambient colours re-clamp to the new theme's band (Stage 2 §5.3);
-  // the player-ui hook re-samples from cache — null-safe when idle.
-  if (typeof updateAmbientForTheme === 'function') updateAmbientForTheme();
+  // Ambient colours re-clamp to the applied theme's bands (§5.3) — the
+  // applied id, not state.settings: a live theme preview applies before
+  // the setting is committed, and the stored value would re-inject the
+  // previous family (the light-mode bug).
+  if (typeof updateAmbientForTheme === 'function') updateAmbientForTheme(t);
   // Secondary surfaces follow live theme changes (T1): the queue popout
   // window listens for this and re-syncs its own palette. Fired on every
   // apply (startup, settings preview, commit) — cheap and harmless.
   window.dispatchEvent(new CustomEvent('albuman:theme', { detail: t || 'dark' }));
 }
-// Ambient injection (report-styling §5, Stage 2): sets the art-derived
-// --ambient-* overrides inline on <html>, or clears them so the theme's
-// hardcoded fallback tricolor shows. Count controls how many slots go
-// inline (§5.3); the @property transition crossfades the change.
-function applyAmbient(colors) {
+// Ambient injection (report-styling §5, Stage 2): takes the family-
+// INDEPENDENT raw picks, clamps them into the *active* theme's bands
+// and sets the --ambient-* overrides inline on <html>; null/falsy
+// clears them so the theme's hardcoded fallback tricolor shows. Count
+// controls how many slots go inline (§5.3); the @property transition
+// crossfades the change.
+function applyAmbient(rawPicks, famOverride) {
   const el = document.documentElement;
   const off = () => AlbumanAmbient.PROPS.forEach(p => el.style.removeProperty(p));
-  if (state.settings.ambient === false || !colors) { off(); return; }
-  const fam = resolveTheme(state.settings.theme) || 'dark';
-  const t = AlbumanAmbient.tokens(colors, fam, state.settings.ambient_colors);
+  if (state.settings.ambient === false || !rawPicks) { off(); return; }
+  const fam = famOverride || resolveTheme(state.settings.theme) || 'dark';
+  const t = AlbumanAmbient.tokens(rawPicks, fam, state.settings.ambient_colors);
   if (!t) { off(); return; }
   AlbumanAmbient.PROPS.forEach((p) => {
     if (t[p]) el.style.setProperty(p, t[p]);

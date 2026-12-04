@@ -929,19 +929,21 @@ function wirePlayerUI() {
   }
   // ---- art-reactive background (report-styling §5, Stage 2) ----
   // Sample the current track's album art once per track change and hand
-  // the derived tricolor to applyAmbient (renderer.js). Idle/no art →
-  // null clears the injection so the theme's fallback tricolor shows.
-  const ambientColorCache = new Map(); // artFile → unclamped [hex,hex,hex]
+  // the raw picks to applyAmbient (renderer.js), which clamps per the
+  // ACTIVE theme's bands — so a theme switch while playing re-clamps
+  // from the cache instead of re-injecting the old family's values.
+  // Idle/no art → null clears the injection (theme fallback tricolor).
+  const ambientPicksCache = new Map(); // artFile → family-independent raw picks
   let ambientToken = 0;
-  async function updateAmbient(t) {
+  async function updateAmbient(t, famOverride) {
     const token = ++ambientToken;
     if (!t) { applyAmbient(null); return; }
     const hit = findTrackByPath(t.path);
     const artFile = hit ? (hit.album.art_file || null) : null;
     if (!artFile) { applyAmbient(null); return; }
     try {
-      let colors = ambientColorCache.get(artFile);
-      if (!colors) {
+      let picks = ambientPicksCache.get(artFile);
+      if (!picks) {
         const data = await api('fs:readImageB64', artFile);
         const url = imgUrl(data);
         if (!url) throw new Error('no art url');
@@ -953,21 +955,23 @@ function wirePlayerUI() {
         const cx = c.getContext('2d');
         cx.drawImage(img, 0, 0, 32, 32);
         const fd = cx.getImageData(0, 0, 32, 32);
-        colors = AlbumanAmbient.extract(fd, 3, resolveTheme(state.settings.theme) || 'dark');
-        if (colors) ambientColorCache.set(artFile, colors);
+        picks = AlbumanAmbient.extractRaw(fd, 3);
+        if (picks) ambientPicksCache.set(artFile, picks);
       }
-      if (token === ambientToken) applyAmbient(colors);
+      if (token === ambientToken) applyAmbient(picks, famOverride);
     } catch {
       if (token === ambientToken) applyAmbient(null);
     }
   }
-  // Theme changes re-clamp to the new band — re-apply from the cache
-  // (cheap; the raw picks are family-independent). Referenced by
-  // applyTheme via a global hook, declared here.
-  window.updateAmbientForTheme = () => {
-    if (!ambientColorCache.size || state.settings.ambient === false) { applyAmbient(null); return; }
+  // Theme changes re-clamp to the new bands from the cached raw picks
+  // (cheap). applyTheme passes the APPLIED theme id — a live preview
+  // applies before the setting is committed, and clamping against the
+  // stored setting re-injected the previous family. Referenced by
+  // applyTheme via this global hook.
+  window.updateAmbientForTheme = (applied) => {
+    if (!ambientPicksCache.size || state.settings.ambient === false) { applyAmbient(null); return; }
     const s = playerEngine.snapshot();
-    updateAmbient(s.current);
+    updateAmbient(s.current, applied);
   };
   // Command dispatcher: the popout's transport/queue actions land here
   // (relayed by main) and are executed on the engine.

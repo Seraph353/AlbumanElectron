@@ -125,10 +125,19 @@ that is more intrusive. Owner explicitly wants a design pass before code.
   with a minimum hue distance (avoid three shades of one color).
 - Pure core takes ImageData-like `{data,width,height}` so unit tests feed
   synthetic arrays without a canvas.
-- Every derived color is **clamped into the theme's readability band**
-  (HSL): dark themes s 25–70% / l 10–20%; light s 20–50% / l 92–96%;
-  paper warm bands similar. This is the guard that keeps `--fg` readable
-  and the washes subtle rather than garish.
+- **Two-band clamping** (owner follow-up 2026-12-04: the first pass
+  clamped *everything* into the base readability band, which crushed the
+  radial colours into near-invisibility): the two radial picks keep the
+  art's character — visible colour (dark themes s 30–85% / l 20–38%,
+  alphas .45/.35; light/paper lighter bands with .30/.25 alphas) — while
+  the base pick carries the strict readability band (dark l 6–14%, light
+  pale) so `--fg` stays readable. Grayscale art keeps its neutrality;
+  padding pads with desaturated variants of the first pick.
+- The cache stores **family-independent raw picks**; clamping happens at
+  injection against the **applied** theme id (not the stored setting — a
+  live theme preview applies before commit, and clamping against the
+  stored value re-injected the previous family, breaking light themes
+  mid-playback). `applyTheme` passes the applied id to the re-clamp hook.
 - Padding: if fewer distinct colors are found than the user's count, pad
   with neutralized (desaturated, band-clamped) variants of the first pick
   rather than theme defaults — keeps the set feeling coherent.

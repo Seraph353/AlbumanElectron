@@ -21,13 +21,16 @@
    coherent. No usable pixels → null (the theme fallback shows). */
 
 const AlbumanAmbient = (() => {
-  // Per-theme readability bands (mirrors styles.css's idle triples) +
-  // the radial alphas the theme's own fallbacks use.
+  // Per-theme bands (report-styling §5.3): the two radial picks keep
+  // the art's character (visible colour — the first pass crushed them
+  // into the base band and the effect disappeared); the base pick
+  // carries the strict readability band so --fg stays readable over
+  // it. Radial alphas mirror each theme's fallback intensity.
   const BANDS = {
-    dark: { s: [25, 70], l: [6, 12], r1: 0.13, r2: 0.11, endDL: -2.5 },
-    light: { s: [20, 50], l: [93, 97], r1: 0.10, r2: 0.09, endDL: -1.5 },
-    paper: { s: [25, 60], l: [88, 95], r1: 0.2, r2: 0.2, endDL: -3 },
-    'paper-dark': { s: [25, 65], l: [8, 14], r1: 0.14, r2: 0.14, endDL: -4 },
+    dark: { r: { s: [30, 85], l: [20, 38] }, base: { s: [25, 70], l: [6, 12] }, r1: 0.45, r2: 0.35, endDL: -2.5 },
+    light: { r: { s: [30, 70], l: [62, 82] }, base: { s: [20, 50], l: [93, 97] }, r1: 0.30, r2: 0.25, endDL: -1.5 },
+    paper: { r: { s: [30, 75], l: [58, 78] }, base: { s: [25, 60], l: [88, 95] }, r1: 0.30, r2: 0.25, endDL: -3 },
+    'paper-dark': { r: { s: [30, 80], l: [22, 38] }, base: { s: [25, 65], l: [8, 14] }, r1: 0.45, r2: 0.35, endDL: -4 },
   };
 
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -87,7 +90,7 @@ const AlbumanAmbient = (() => {
     return out;
   }
 
-  // Clamp one HSL pick into the theme band (grayscale stays gray)
+  // Clamp one HSL pick into a band (grayscale stays gray)
   function bandClamp(pick, band) {
     const gray = pick.s < 12;
     return {
@@ -98,36 +101,60 @@ const AlbumanAmbient = (() => {
     };
   }
 
-  // → up to `count` distinct band-clamped picks (hex strings), or null
-  function extract(image, count, family) {
-    const band = BANDS[family] || BANDS.dark;
+  // → exactly 3 family-INDEPENDENT picks [radial1, radial2, base], or
+  // null. Clamping happens later, per active theme (clampPicks) — the
+  // cache stores these raw picks so a theme switch re-clamps correctly
+  // instead of re-injecting the previous family's values (the bug that
+  // broke light themes while a dynamic theme was active).
+  function extractRaw(image, count) {
     const n = clamp(Math.round(Number(count) || 3), 1, 3);
     if (!image || !image.data || !image.width || !image.height) return null;
     const cand = buckets(image);
     if (!cand.length) return null;
     const picks = [];
     for (const c of cand) {
-      if (picks.length >= n) break;
+      if (picks.length >= 3) break;
       // normalise lightness toward the band mid so the hue distance
       // compares hues, not dark/light variants of the same hue
       const probe = { h: c.h, s: Math.max(c.s, 1), l: 50 };
       if (picks.some(p => hueDist(p.h, probe.h) < 30)) continue;
-      picks.push(bandClamp(c, band));
+      picks.push({ h: c.h, s: c.s, l: c.l, gray: c.s < 12 });
     }
-    if (!picks.length) picks.push(bandClamp(cand[0], band));
-    while (picks.length < n) {
+    if (!picks.length) picks.push({ h: cand[0].h, s: cand[0].s, l: cand[0].l, gray: cand[0].s < 12 });
+    while (picks.length < 3) {
       // pad with a desaturated variant of the first pick
       const f = picks[0];
       picks.push({ h: f.h, s: f.gray ? f.s : Math.max(8, f.s * 0.45), l: f.l, gray: f.gray });
     }
-    return picks.map(p => hex(hslToRgb(p.h, p.s, p.l)));
+    return picks;
   }
 
-  // Token values for injection: count=1 → only the first radial goes
-  // inline (slots 2/3 keep the theme fallback); count=3 → all four
-  // (--ambient-4 is a lightness-shifted shade of the base pick).
-  function tokens(colors, family, count) {
-    if (!colors || !colors.length) return null;
+  // Raw picks → theme-clamped hex colours [radial1, radial2, base]
+  function clampPicks(picks, family) {
+    if (!picks || picks.length < 3) return null;
+    const b = BANDS[family] || BANDS.dark;
+    const c0 = bandClamp(picks[0], b.r), c1 = bandClamp(picks[1], b.r), c2 = bandClamp(picks[2], b.base);
+    return [hex(hslToRgb(c0.h, c0.s, c0.l)), hex(hslToRgb(c1.h, c1.s, c1.l)), hex(hslToRgb(c2.h, c2.s, c2.l))];
+  }
+
+  // Compat wrapper: extract + clamp in one call for one family
+  function extract(image, count, family) {
+    const picks = extractRaw(image, count);
+    if (!picks) return null;
+    const clamped = clampPicks(picks, family);
+    // honour a count below 3 by truncating after clamping (tokens()
+    // decides slot usage; this wrapper is for callers wanting colours)
+    const n = clamp(Math.round(Number(count) || 3), 1, 3);
+    return clamped.slice(0, Math.min(n, 3));
+  }
+
+  // Token values for injection from raw picks: clamps per active
+  // family, then count controls which slots go inline (count=1 → only
+  // the first radial; count=3 → all four, --ambient-4 being a
+  // lightness-shifted shade of the base pick).
+  function tokens(picks, family, count) {
+    const colors = clampPicks(picks, family);
+    if (!colors) return null;
     const band = BANDS[family] || BANDS.dark;
     const n = clamp(Math.round(Number(count) || 3), 1, 3);
     const out = {};
@@ -149,7 +176,7 @@ const AlbumanAmbient = (() => {
     return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
   }
 
-  return { extract, tokens, BANDS, PROPS: ['--ambient-1', '--ambient-2', '--ambient-3', '--ambient-4'], rgbToHsl, hslToRgb, hueDist, hexToRgb };
+  return { extractRaw, clampPicks, extract, tokens, BANDS, PROPS: ['--ambient-1', '--ambient-2', '--ambient-3', '--ambient-4'], rgbToHsl, hslToRgb, hueDist, hexToRgb };
 })();
 
 if (typeof module !== 'undefined' && module.exports) {
