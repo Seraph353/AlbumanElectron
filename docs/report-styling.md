@@ -101,6 +101,21 @@ that is more intrusive. Owner explicitly wants a design pass before code.
    crossfades the gradients natively; no two-layer dance. Reduced-motion:
    transitions off (instant swap). Fallback if `@property` is missing:
    instant swap (graceful).
+5. **Fullscreen player leans in (owner decision)**: `#p-full` gets a
+   deeper treatment — the ambient radials at larger radii/higher alpha
+   over the deep base, so the playing art's colors dominate that view
+   while the manager shell keeps the subtler wash.
+6. **Magma-lamp drift (owner idea, optional, default off)**: the ambient
+   radial positions slowly wander around the background. Implementation:
+   register the gradient positions as `@property { syntax:
+   '<percentage>' }` tokens and move them in **slow eased waves — a few
+   seconds of drift every ~10s, driven by a JS interval nudging the
+   custom properties** (the registered-property transition smooths each
+   nudge). Deliberately *not* continuous keyframe animation: continuous
+   full-window gradient repaints are exactly the per-frame cost the
+   software-rendering path can't afford; burst-drift keeps the lava-lamp
+   feel at a fraction of the repaint budget. Respect `prefers-reduced-
+   motion` (off) and the existing `ambient` toggle.
 
 ### 5.3 Extraction (`renderer/ambient.js`, pure + testable)
 
@@ -129,13 +144,15 @@ that is more intrusive. Owner explicitly wants a design pass before code.
 
 | key | type | default | meaning |
 |---|---|---|---|
-| `ambient` | bool | **true** | art-reactive background on |
+| `ambient` | bool | **true** (owner decision) | art-reactive background on |
 | `ambient_colors` | 1–3 | 3 | how many colors to derive from the art |
 | `accent_follows_art` | bool | **false** | accent takes the art's dominant color |
+| `ambient_motion` | bool | **false** (owner idea) | magma-lamp drift of the gradient positions |
 
 Accent precedence: manual `accent_color` > `accent_follows_art` > palette
 default. Settings UI: one Appearance row — toggle + count select + the
-accent-follow toggle; live preview/Cancel like the theme/accent controls.
+accent-follow toggle (+ the drift toggle); live preview/Cancel like the
+theme/accent controls.
 
 ### 5.5 Popout
 
@@ -157,24 +174,23 @@ duplicate sampling. Its washes come from the same token changes.
 
 1. **Stage 1 — static tricolor everywhere**: ambient tokens + fallback
    triples for all four themes, generalized `--body-bg`, panel washes and
-   layering levels. No extraction yet — a self-contained visual change to
-   review.
+   layering levels, the deeper fullscreen treatment. No extraction yet —
+   a self-contained visual change to review.
 2. **Stage 2 — extraction + transitions**: `renderer/ambient.js`,
    `@property` crossfade, settings (toggle + count), idle fallback,
    sampling hooks, unit tests.
-3. **Stage 3 — accent-follows-art** (default off) + popout relay of the
-   derived triple.
+3. **Stage 3 — accent-follows-art** (default off), popout relay of the
+   derived triple, and the optional magma-lamp drift.
 
-### 5.8 Open questions for the owner
+### 5.8 Owner decisions (2026-12-04)
 
-1. **Blur**: accept the translucent-wash approximation of "frosted" (no
-   `backdrop-filter`), or want real blur as an opt-in setting despite the
-   software-rendering perf risk?
-2. **Default state**: ambient on by default (recommended — it is the
-   feature) or opt-in?
-3. **Where derived colors may appear**: should the fullscreen player pane
-   lean into the art colors more strongly (deeper wash) than the manager
-   shell, or keep one uniform treatment?
-4. **Light themes**: pale-band clamping keeps light themes readable but
-   mutes the effect there — acceptable, or should light themes allow more
-   saturation in the radial accents (with text contrast verified)?
+1. **Blur**: owner asked for the difference (recorded above: washes show
+   the gradient through in focus; `backdrop-filter` frosts content
+   *behind* panels at a real SwiftShader cost — only visibly different
+   where content slides under floating surfaces). Default remains the
+   washes; true blur may be added later as an opt-in, measured first.
+2. **Default state**: `ambient` **on**.
+3. **Fullscreen player**: treated specially — deeper ambient wash, plus
+   the optional magma-lamp drift (§5.2.6), default off.
+4. **Light themes**: keep the desaturated/pale clamping — readability
+   wins (owner decision).
