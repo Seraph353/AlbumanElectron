@@ -916,6 +916,9 @@ body[data-pfull="1"] #p-np { order: 2; position: relative; z-index: 2; }
 body[data-pfull="1"] #p-full {
   display: flex;
   z-index: 1;
+  /* opaque: #p-full-left has no background of its own, and the library
+     overlay (pfull-anim) must be covered as the pane rises */
+  background: var(--bg);
   /* promote to its own compositor layer from the first frame so the
      slide never runs on the janky main thread */
   will-change: transform;
