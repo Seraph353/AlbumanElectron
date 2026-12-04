@@ -937,6 +937,9 @@ body[data-pfull="1"].pfull-anim #p-nav {
   overflow: hidden;
   transition: margin-left .3s cubic-bezier(.3,.7,.25,1);
 }
+/* close: .pfull-return moves the nav back to margin 0 so the base
+   rule's transition plays the entry while the pane slides down */
+body[data-pfull="1"].pfull-anim.pfull-return #p-nav { margin-left: 0; }
 /* specificity note: must out-rank body[data-pfull="1"] #p-full above or
    the closing animation silently loses the cascade */
 body[data-pfull="1"] #p-full.closing { animation: pfull-out .24s ease forwards; }

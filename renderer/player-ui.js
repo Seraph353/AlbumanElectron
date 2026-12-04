@@ -636,6 +636,7 @@ function openFull() {
   // .pfull-anim keeps the library page up (as an absolute overlay) while
   // the fullscreen pane slides over it, so nothing vanishes on click
   document.body.classList.add('pfull-anim');
+  document.body.classList.remove('pfull-return'); // stale from a fast close
   const full = $p('p-full');
   full.classList.remove('closing');
   full.hidden = false;
@@ -669,13 +670,18 @@ function closeFull() {
   // pfull-out); .pfull-anim keeps the library page visible underneath
   document.body.classList.add('pfull-anim');
   clearTimeout(pfullAnimTimer);
+  // nav returns: commit it at its slid-out offset first (reflow), then
+  // let .pfull-return transition the margin back to 0 with the pane
+  document.body.classList.remove('pfull-return');
+  void document.body.offsetWidth;
+  document.body.classList.add('pfull-return');
   const full = $p('p-full');
   full.classList.add('closing');
   setTimeout(() => {
     full.classList.remove('closing');
     full.hidden = true;
     document.body.dataset.pfull = '';
-    document.body.classList.remove('pfull-anim');
+    document.body.classList.remove('pfull-anim', 'pfull-return');
   }, 240);
 }
 function renderFullQueue(queue) {
