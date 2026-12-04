@@ -272,11 +272,11 @@ async function pRenderPlaylists() {
     $p('p-pl-detail').hidden = true;
     const box = $p('p-playlists');
     box.innerHTML = '';
-    if (!list.length) { pEmptyHint(box, 'No playlists yet — create one in the manager mode (♪ Playlists tab).'); return; }
+    if (!list.length) { pEmptyHint(box, 'No playlists yet — create one in the manager mode (Playlists tab).'); return; }
     for (const pl of list) {
       const card = document.createElement('div');
       card.className = 'p-card';
-      card.innerHTML = `<div class="p-tile-art">♪</div><div class="p-tile-meta"><div class="p-tile-title">${esc(pl.name)}</div><div class="muted">${pl.tracks.length} track(s)</div></div>`;
+      card.innerHTML = `<div class="p-tile-art">${AlbumanIcons.svg('note')}</div><div class="p-tile-meta"><div class="p-tile-title">${esc(pl.name)}</div><div class="muted">${pl.tracks.length} track(s)</div></div>`;
       const play = document.createElement('button');
       play.className = 'p-card-play';
       play.innerHTML = AlbumanIcons.svg('play');
@@ -598,8 +598,10 @@ function paintFullLyrics() {
   for (const line of pLyrics.lines) {
     const div = document.createElement('div');
     div.className = 'lyr-line' + (pLyrics.synced ? ' sync' : '');
-    div.textContent = line.text || '♪';
-    if (line.text) div.dataset.t = line.t == null ? '' : String(line.t);
+    if (line.text) {
+      div.textContent = line.text;
+      div.dataset.t = line.t == null ? '' : String(line.t);
+    } else div.innerHTML = AlbumanIcons.svg('note');
     box.appendChild(div);
   }
 }

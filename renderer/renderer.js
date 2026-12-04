@@ -2060,7 +2060,7 @@ function applyUpdateState(s) {
   const show = UPDATE_SHOWN.includes(s.status);
   btn.hidden = !show;
   if (show) {
-    btn.textContent = `⬆ v${s.version || ''}`;
+    btn.innerHTML = `${AlbumanIcons.svg('up')} v${s.version || ''}`;
     btn.classList.toggle('ready', s.status === 'downloaded');
     btn.title = s.status === 'downloaded'
       ? `Update to v${s.version} downloaded — click for details`
@@ -2112,7 +2112,7 @@ async function openUpdateWindow() {
   m.querySelector('#u-cancel').onclick = async () => {
     try { await api('update:install', 'cancel'); } catch {}
     closeModal();
-    status('Update skipped — you can install it later from the ⬆ button.');
+    status('Update skipped — you can install it later from the Update button.');
   };
   m.querySelector('#u-now').onclick = async () => {
     try { await api('update:install', 'now'); } catch (e) { status(`Could not install: ${String((e && e.message) || e)}`); }

@@ -179,7 +179,11 @@ Living review document. Reading order for agents:
   HTML via `data-icon` markers hydrated on load. Transport, volume/
   mute, queue chrome, card/mini plays and labelled play buttons wired
   in the main window, popout and fullscreen pane — font-glyph
-  rendering variance across surfaces is gone. Re-skinning = edit the
+  rendering variance across surfaces is gone. Follow-up same day
+  (owner spotted): the manager/player nav pills (⌂ ← ♪ ✎ ⌕), the
+  update pill, the queue burger and the ♪ placeholders (bar art,
+  playlist tiles, empty lyric lines) now use registry icons too — no
+  hardcoded glyphs remain outside comments. Re-skinning = edit the
   one table.
 
 ---

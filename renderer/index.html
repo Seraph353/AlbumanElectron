@@ -36,19 +36,19 @@
         <button id="btn-repair" class="btn ghost" title="Repair Tags & Covers">Repair</button>
         <button id="btn-bulk" class="btn ghost" title="Bulk actions">Bulk</button>
         <button id="btn-changes" class="btn ghost" title="Draft change log">Changes</button>
-        <button id="btn-update" class="btn update-pill" hidden title="Update available">⬆ Update</button>
+        <button id="btn-update" class="btn update-pill" hidden title="Update available" data-icon="up">Update</button>
         <button id="btn-settings" class="btn ghost" title="Settings">Settings</button>
       </div>
     </header>
 
     <nav id="tabs" aria-label="Features">
-      <button data-tab="home" id="tabbtn-home" class="tabbtn active">⌂ Home</button>
-      <button id="tabbtn-back" class="tabbtn back" hidden>← Artist</button>
+      <button data-tab="home" id="tabbtn-home" class="tabbtn active" data-icon="house">Home</button>
+      <button id="tabbtn-back" class="tabbtn back" hidden data-icon="back">Artist</button>
       <button data-tab="artistart" id="tabbtn-artistart" class="tabbtn">Artist</button>
       <button data-tab="albumart" id="tabbtn-albumart" class="tabbtn">Album Art</button>
-      <button data-tab="lyrics" id="tabbtn-lyrics" class="tabbtn edit">♪ Lyrics</button>
-      <button data-tab="tags" id="tabbtn-tags" class="tabbtn edit">✎ Tags</button>
-      <button data-tab="playlists" id="tabbtn-playlists" class="tabbtn">♪ Playlists</button>
+      <button data-tab="lyrics" id="tabbtn-lyrics" class="tabbtn edit" data-icon="note">Lyrics</button>
+      <button data-tab="tags" id="tabbtn-tags" class="tabbtn edit" data-icon="pencil">Tags</button>
+      <button data-tab="playlists" id="tabbtn-playlists" class="tabbtn" data-icon="note">Playlists</button>
     </nav>
 
     <main id="main-pane">
@@ -257,14 +257,14 @@
       <div id="p-root-label" class="muted ellipsis">no library</div>
     </div>
     <nav id="p-navbtns">
-      <button data-pview="home" class="pnav active">⌂ Home</button>
-      <button data-pview="search" class="pnav">⌕ Search</button>
+      <button data-pview="home" class="pnav active" data-icon="house">Home</button>
+      <button data-pview="search" class="pnav" data-icon="search">Search</button>
       <button data-pview="artists" class="pnav">Artists</button>
       <button data-pview="albums" class="pnav">Albums</button>
-      <button data-pview="playlists" class="pnav">♪ Playlists</button>
+      <button data-pview="playlists" class="pnav" data-icon="note">Playlists</button>
     </nav>
     <div class="p-nav-footer">
-      <button id="p-managermode" class="btn ghost" title="Switch to the manager mode (tag/art editing)">✎ Manager</button>
+      <button id="p-managermode" class="btn ghost" title="Switch to the manager mode (tag/art editing)" data-icon="pencil">Manager</button>
     </div>
   </aside>
 
@@ -293,7 +293,7 @@
           <div id="p-playlists" class="p-grid"></div>
         </div>
         <div id="p-pl-detail" hidden>
-          <button id="p-pl-back" class="btn mini ghost">← Playlists</button>
+          <button id="p-pl-back" class="btn mini ghost" data-icon="back">Playlists</button>
           <div class="p-hero">
             <img id="p-pl-art" alt="">
             <div>
@@ -309,7 +309,7 @@
         </div>
       </section>
       <section id="pview-artist" class="pview">
-        <button id="p-artist-back" class="btn mini ghost p-backbtn" title="Back (Backspace)">← Back</button>
+        <button id="p-artist-back" class="btn mini ghost p-backbtn" title="Back (Backspace)" data-icon="back">Back</button>
         <div class="p-hero">
           <img id="p-artist-art" alt="">
           <div>
@@ -320,7 +320,7 @@
         <div id="p-artist-albums" class="p-grid"></div>
       </section>
       <section id="pview-album" class="pview">
-        <button id="p-album-back" class="btn mini ghost p-backbtn" title="Back (Backspace)">← Back</button>
+        <button id="p-album-back" class="btn mini ghost p-backbtn" title="Back (Backspace)" data-icon="back">Back</button>
         <div class="p-hero">
           <img id="p-album-art" alt="">
           <div>
@@ -339,7 +339,7 @@
 
     <footer id="p-np" hidden>
       <button id="p-np-expand" class="p-np-artbtn" title="Fullscreen player">
-        <img id="p-np-art" alt="" hidden><span id="p-np-artph" class="p-np-artph" hidden>♪</span>
+        <img id="p-np-art" alt="" hidden><span id="p-np-artph" class="p-np-artph" hidden data-icon="note"></span>
       </button>
       <div class="p-np-meta">
         <div id="p-np-title" class="p-np-title ellipsis">—</div>
@@ -360,7 +360,7 @@
         </div>
       </div>
       <div class="p-np-right">
-        <button id="p-queuebtn" class="p-tbtn" title="Queue">☰<span id="p-queuecount" class="p-badge" hidden>0</span></button>
+        <button id="p-queuebtn" class="p-tbtn" title="Queue" data-icon="list"><span id="p-queuecount" class="p-badge" hidden>0</span></button>
         <button id="p-mute" class="p-tbtn" title="Mute" data-icon="volume"></button>
         <input id="p-vol" type="range" min="0" max="100" value="90" aria-label="Volume">
       </div>
