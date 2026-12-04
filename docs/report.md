@@ -235,10 +235,11 @@ What remains, in suggested order:
 1. ~~**Styling pass**~~ — **fully closed (2026-12-04)**: all six
    [report-styling.md](report-styling.md) findings fixed, plus the
    follow-system theme, themed scrollbars, keyboard focus ring, unified
-   SVG icons and accent-color customization additions. What remains
-   there is only the owner's art-reactive background concept (needs its
-   own design pass — the accent derivation machinery it would reuse is
-   in place).
+   SVG icons and accent-color customization additions. The owner's
+   **art-reactive background** is now designed (report-styling.md §5:
+   tricolor frosted surfaces app-wide, art-derived colors, staged
+   rollout) — implementation starts with its Stage 1 static pass after
+   the owner answers §5.8's open questions.
 2. **Watch mode (§5.4 / C12)**: auto-rescan on filesystem events. The
    only remaining Tier A candidate — deferred in earlier passes because
    refresh storms against the app's own writes (art/lyrics/sidecar

@@ -38,7 +38,7 @@ Overall: the 2026-12-03 theme pass (report.md §7) left the codebase in good sha
 ### Not noted anywhere — proposed by this audit
 
 1. **"Follow system" theme option** — **done 2026-12-04, owner-designed shape**: a "Follow system light/dark" checkbox in Settings rather than a fifth theme entry. With `follow_system` on, the theme select reduces to the palette *families* — Default (`dark`/`light`) and Paper (`paper-dark`/`paper`) — and the light level resolves from the OS mode live: `prefers-color-scheme` (`matchMedia`) in the renderers with a `change` listener, `nativeTheme.shouldUseDarkColors` in main (launch `backgroundColor` only). The popout re-resolves on its own `matchMedia` and follows setting changes through the relay (the `popout:sync` snapshot gained a `followSystem` flag). Verified end-to-end against the real `main.js`: boot resolution, live flip in both windows, reduced modal choice.
-2. **Unified icon set.** All transport/UI controls are font glyphs (⏮ ⏭ 🔊 ⤨ ⇲ ⧉ ✕ ↻); rendering varies by system fonts across the three surfaces. Inline SVG sprites would make main window, popout and fullscreen pane pixel-identical and future-proof the transport buttons. **done 2026-12-04 (owner-approved self-sourcing):** `renderer/icons.js` — an inline SVG registry whose path data is Lucide v0.469.0 (ISC), stroke-based, one swappable `ICON_PATHS` table; JS-painted icons go through `AlbumanIcons.svg(name)`, static HTML declares `data-icon` markers hydrated on load. Wired: transport (play/pause/prev/next/shuffle/repeat/repeat-one), volume/mute, queue chrome (popout, reattach, close, remove-row, rescan, collapse chevron), card/mini play buttons, the labelled "Play album/playlist"/"Player mode" buttons, and the manager/player nav pills (Home/Back/Lyrics/Tags/Playlists/Search/pencil) + the update pill and queue burger (owner follow-up: the remaining manager glyphs). Re-skinning later means editing the one table.
+2. **Unified icon set.** All transport/UI controls are font glyphs (⏮ ⏭ 🔊 ⤨ ⇲ ⧉ ✕ ↻); rendering varies by system fonts across the three surfaces. Inline SVG sprites would make main window, popout and fullscreen pane pixel-identical and future-proof the transport buttons. **done 2026-12-04 (owner-approved self-sourcing):** `renderer/icons.js` — an inline SVG registry whose path data is Lucide v0.469.0 (ISC), stroke-based, one swappable `ICON_PATHS` table; JS-painted icons go through `AlbumanIcons.svg(name)`, static HTML declares `data-icon` markers hydrated on load. Wired: transport (play/pause/prev/next/shuffle/repeat/repeat-one), volume/mute, queue chrome (popout, reattach, close, remove-row, rescan, collapse chevron), card/mini play buttons, the labelled "Play album/playlist"/"Player mode" buttons, and the manager/player nav pills (Home/Back/Lyrics/Tags/Playlists/Search/pencil) + the update pill and queue burger (owner follow-up: the remaining manager glyphs). Re-skinning later means editing the one table. *(The owner's art-reactive background idea is now designed in §5 below.)*
 3. **Global `:focus-visible` outlines.** Only the FLAC-window checkbox and text inputs have focus styles; `.btn`, `.tabbtn`, `.pnav`, `.p-tbtn`, `.qv-menuitem` have none — invisible keyboard focus across the whole app, and a prerequisite for the keyboard-nav item above. *(open — owner reviewing)*
 4. **Themed scrollbars** — **done 2026-12-04**, implemented with the standard `scrollbar-width: thin` + `scrollbar-color: var(--arrow) transparent` on `:root` (inherited everywhere; Electron 45's Chromium honours the standard properties over the `::-webkit-scrollbar` pseudos, so the one existing webkit rule was replaced by `scrollbar-width: none` on the reduced-motion lane). Verified by computed style and screenshot: thin rounded palette thumb, transparent track.
 5. ~~**`--shadow` elevation token** per palette~~ — done as part of T5b (2026-12-04).
@@ -54,3 +54,127 @@ Overall: the 2026-12-03 theme pass (report.md §7) left the codebase in good sha
 5. Additions 1–4 as separate commits; 5–6 need owner input.
 
 Every step is small and independently commit-able; `npm test` gates each (the headless spike `dev/player-shell-spike.js` covers the popout relay, so T1 is verifiable there). Per AGENTS.md, update README.md's settings table and docs/report.md §7/§8 alongside any change that alters behaviour.
+
+---
+
+## 5. Art-reactive theming — design (2026-12-04, owner-directed; not yet implemented)
+
+Owner brief: give the app the paper themes' **tricolor frosted background
+everywhere** (all menus/surfaces layer over it with varying opacity instead
+of their current flat solids), **derive the three colors from the playing
+track's album art** with smooth transitions, let the **user choose how many
+colors to derive** (1–3), **hardcode fallback colors** for when nothing is
+playing, and offer — **default off** — an *accent follows art* mode, since
+that is more intrusive. Owner explicitly wants a design pass before code.
+
+### 5.1 Current shape (inventory)
+
+- `body` paints `--body-bg` — flat for dark/light, the only tricolor
+  gradients today are paper/paper-dark (2 radials + 1 linear).
+- Solid `--bg-deep` panels that will become layered washes: `#sidebar`,
+  `#p-nav` (player nav), `#qs-panel`/`#qs-collapsed` (now-playing rail),
+  `#statusbar`, the `#p-np` bar (891), `#p-full-queue` rail (1029) and
+  `body.popout-body`. `#p-queue` drawer (936) and `.qv-menu` use
+  `--card-2`; modals `--card-2`. Cards use `--card` (translucent in paper).
+
+### 5.2 Token architecture
+
+1. Every theme gains `--ambient-1/2/3` (the fallback tricolor — paper
+   themes reuse their existing gradient stops; dark/light get new curated
+   triples tuned from each palette's hue family).
+2. `--body-bg` becomes one shared formula consuming the tokens:
+   `radial-gradient(circle at 80% 15%, var(--ambient-1), transparent 45%),
+   radial-gradient(circle at 5% 60%, var(--ambient-2), transparent 35%),
+   linear-gradient(160deg, var(--ambient-3), <theme base>)` — the exact
+   shape paper uses today, generalized.
+3. Panels stop being opaque and take `background: var(--panel-wash)` — a
+   translucent gradient of the same ambient tokens, with **per-surface
+   wash levels** simulating layering: side navs ≈ 55–60% opacity,
+   queue drawer / popout / now-playing rail ≈ 65–70%, status/player bars ≈
+   80–85%. The window gradient shows through beneath — the frosted look —
+   without `backdrop-filter` (deliberately avoided: the app forces
+   software rendering, and per-pixel blur there is a real perf risk).
+   Borders stay as-is, so panels keep their definition.
+4. **Smooth transitions**: register `--ambient-1/2/3` (and `--accent` when
+   accent-follow is on) via `@property { syntax: '<color>' }` and put a
+   ~1.2s transition on `:root` — then swapping the inline values
+   crossfades the gradients natively; no two-layer dance. Reduced-motion:
+   transitions off (instant swap). Fallback if `@property` is missing:
+   instant swap (graceful).
+
+### 5.3 Extraction (`renderer/ambient.js`, pure + testable)
+
+- Input: the art `data:` URL already cached by the card/bar art loaders.
+  Decode to a 32×32 canvas, histogram-quantize (4 bits/channel), merge
+  near-duplicates, score by count × saturation boost, pick top-N clusters
+  with a minimum hue distance (avoid three shades of one color).
+- Pure core takes ImageData-like `{data,width,height}` so unit tests feed
+  synthetic arrays without a canvas.
+- Every derived color is **clamped into the theme's readability band**
+  (HSL): dark themes s 25–70% / l 10–20%; light s 20–50% / l 92–96%;
+  paper warm bands similar. This is the guard that keeps `--fg` readable
+  and the washes subtle rather than garish.
+- Padding: if fewer distinct colors are found than the user's count, pad
+  with neutralized (desaturated, band-clamped) variants of the first pick
+  rather than theme defaults — keeps the set feeling coherent.
+- Cache `Map` keyed by art path (like `artCache`), cleared on library
+  reload. Sample **once per track change** (hook at `paintBarArt`'s
+  track-change point), never per time event.
+- Application: inject `--ambient-1/2/3` (+ optionally `--accent`) as
+  inline custom properties on `<html>` — the exact mechanism
+  `applyAccent` already uses (§3.6); idle (nothing playing) = remove the
+  injection so the theme's hardcoded fallback shows.
+
+### 5.4 Settings
+
+| key | type | default | meaning |
+|---|---|---|---|
+| `ambient` | bool | **true** | art-reactive background on |
+| `ambient_colors` | 1–3 | 3 | how many colors to derive from the art |
+| `accent_follows_art` | bool | **false** | accent takes the art's dominant color |
+
+Accent precedence: manual `accent_color` > `accent_follows_art` > palette
+default. Settings UI: one Appearance row — toggle + count select + the
+accent-follow toggle; live preview/Cancel like the theme/accent controls.
+
+### 5.5 Popout
+
+The main window relays the derived triple (and accent) on `popout:sync`;
+the popout applies the same inline tokens — one extraction path, no
+duplicate sampling. Its washes come from the same token changes.
+
+### 5.6 Verification plan
+
+- Unit: extractor on synthetic ImageData (known dominant hues), clamp
+  bands, padding rule, hue-distance selection.
+- Headless driver (real app): known art (build/icon.png) → expected hue
+  family in the inline tokens; track change → tokens swap + transition;
+  nothing playing → fallback tokens; accent-follow off by default and
+  manual `accent_color` wins over it; popout parity.
+- Screenshots: dark/light/paper with a colorful album and idle.
+
+### 5.7 Staged rollout (each independently commit-able)
+
+1. **Stage 1 — static tricolor everywhere**: ambient tokens + fallback
+   triples for all four themes, generalized `--body-bg`, panel washes and
+   layering levels. No extraction yet — a self-contained visual change to
+   review.
+2. **Stage 2 — extraction + transitions**: `renderer/ambient.js`,
+   `@property` crossfade, settings (toggle + count), idle fallback,
+   sampling hooks, unit tests.
+3. **Stage 3 — accent-follows-art** (default off) + popout relay of the
+   derived triple.
+
+### 5.8 Open questions for the owner
+
+1. **Blur**: accept the translucent-wash approximation of "frosted" (no
+   `backdrop-filter`), or want real blur as an opt-in setting despite the
+   software-rendering perf risk?
+2. **Default state**: ambient on by default (recommended — it is the
+   feature) or opt-in?
+3. **Where derived colors may appear**: should the fullscreen player pane
+   lean into the art colors more strongly (deeper wash) than the manager
+   shell, or keep one uniform treatment?
+4. **Light themes**: pale-band clamping keeps light themes readable but
+   mutes the effect there — acceptable, or should light themes allow more
+   saturation in the radial accents (with text contrast verified)?
