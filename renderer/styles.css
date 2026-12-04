@@ -235,6 +235,11 @@
    the panels. Set on :root and inherited, so a theme switch retunes
    every scrollbar automatically. */
 :root { scrollbar-width: thin; scrollbar-color: var(--arrow) transparent; }
+/* keyboard focus (report-styling §3.3): a visible ring for keyboard
+   focus only (:focus-visible never matches mouse clicks). Text-entry
+   fields that already carry an accent-border focus style keep their
+   higher-specificity outline: none. */
+:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 2px; }
 [hidden] { display: none !important; }
 html, body { height: 100%; }
 body {
