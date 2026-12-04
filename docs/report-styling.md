@@ -172,10 +172,20 @@ duplicate sampling. Its washes come from the same token changes.
 
 ### 5.7 Staged rollout (each independently commit-able)
 
-1. **Stage 1 — static tricolor everywhere**: ambient tokens + fallback
-   triples for all four themes, generalized `--body-bg`, panel washes and
-   layering levels, the deeper fullscreen treatment. No extraction yet —
-   a self-contained visual change to review.
+1. **Stage 1 — static tricolor everywhere** — **done 2026-12-04**:
+   `--ambient-1/2/3/4` tokens in all four themes (paper/paper-dark keep
+   their exact existing stops; dark and light gain curated subtle
+   triples), the shared generalized `--body-bg` formula, translucent
+   panel washes via `color-mix` (side navs 55%, now-playing/queue rails
+   and popout 62%, bars 78%; the popout body paints the gradient as its
+   root surface), and the deeper fullscreen treatment on `#p-full`
+   (larger radials; still opaque so the slide covers the library
+   overlay). The queue drawer, context menus and modals stay opaque —
+   they float over *content*, not over the gradient, so translucency
+   there would ghost it through; they are the surfaces a future opt-in
+   `backdrop-filter` frost would apply to (owner: washes now, frost
+   later if wanted). Verified by computed tokens and screenshots in all
+   four themes.
 2. **Stage 2 — extraction + transitions**: `renderer/ambient.js`,
    `@property` crossfade, settings (toggle + count), idle fallback,
    sampling hooks, unit tests.

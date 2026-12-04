@@ -56,7 +56,18 @@
   --shadow: rgba(0,0,0,.5);
   --viz-wash: rgba(0,0,0,.25);
   --cover-grad: linear-gradient(135deg, #2a2a2a, #171717);
-  --body-bg: #121212;
+  /* ambient tricolor (report-styling §5): the fallback palette each
+     theme shows when nothing is playing; Stage 2 injects art-derived
+     overrides inline. The radials carry their own alpha, the linear
+     pair shades the base. */
+  --ambient-1: rgba(29,185,84,.13);
+  --ambient-2: rgba(70,130,200,.11);
+  --ambient-3: #141414;
+  --ambient-4: #0e0e0e;
+  --body-bg:
+    radial-gradient(circle at 80% 15%, var(--ambient-1), transparent 45%),
+    radial-gradient(circle at 5% 60%, var(--ambient-2), transparent 35%),
+    linear-gradient(160deg, var(--ambient-3) 0%, var(--ambient-4) 100%);
   --topbar-bg: linear-gradient(180deg, #1c1c1c, #121212);
   --font-head: inherit;
   --radius: 14px;
@@ -111,7 +122,14 @@
   --shadow: rgba(0,0,0,.22);
   --viz-wash: rgba(0,0,0,.08);
   --cover-grad: linear-gradient(135deg, #dcdcdf, #efeff1);
-  --body-bg: #f4f4f5;
+  --ambient-1: rgba(22,156,70,.10);
+  --ambient-2: rgba(90,130,220,.09);
+  --ambient-3: #f8f8fa;
+  --ambient-4: #f4f4f5;
+  --body-bg:
+    radial-gradient(circle at 80% 15%, var(--ambient-1), transparent 45%),
+    radial-gradient(circle at 5% 60%, var(--ambient-2), transparent 35%),
+    linear-gradient(160deg, var(--ambient-3) 0%, var(--ambient-4) 100%);
   --topbar-bg: linear-gradient(180deg, #ffffff, #f4f4f5);
   --font-head: inherit;
 }
@@ -165,10 +183,14 @@
   --shadow: rgba(19,18,14,.22);
   --viz-wash: rgba(19,18,14,.08);
   --cover-grad: linear-gradient(135deg, #e7dfcc, #f5efdf);
+  --ambient-1: rgba(17,120,100,.2);
+  --ambient-2: rgba(209,66,26,.2);
+  --ambient-3: #fdf8ea;
+  --ambient-4: #efe6d2;
   --body-bg:
-    radial-gradient(circle at 80% 15%, rgba(17,120,100,.2), transparent 45%),
-    radial-gradient(circle at 5% 60%, rgba(209,66,26,.2), transparent 35%),
-    linear-gradient(160deg, #fdf8ea 0%, #efe6d2 100%);
+    radial-gradient(circle at 80% 15%, var(--ambient-1), transparent 45%),
+    radial-gradient(circle at 5% 60%, var(--ambient-2), transparent 35%),
+    linear-gradient(160deg, var(--ambient-3) 0%, var(--ambient-4) 100%);
   --topbar-bg: linear-gradient(180deg, rgba(255,249,241,.95), rgba(247,243,232,.7));
   --font-head: "Fraunces", Georgia, "Times New Roman", serif;
 }
@@ -222,10 +244,14 @@
   --shadow: rgba(0,0,0,.5);
   --viz-wash: rgba(0,0,0,.25);
   --cover-grad: linear-gradient(135deg, #2c2b35, #18171e);
+  --ambient-1: rgba(62,207,168,.14);
+  --ambient-2: rgba(224,86,43,.14);
+  --ambient-3: #1b1a22;
+  --ambient-4: #121116;
   --body-bg:
-    radial-gradient(circle at 80% 15%, rgba(62,207,168,.14), transparent 45%),
-    radial-gradient(circle at 5% 60%, rgba(224,86,43,.14), transparent 35%),
-    linear-gradient(160deg, #1b1a22 0%, #121116 100%);
+    radial-gradient(circle at 80% 15%, var(--ambient-1), transparent 45%),
+    radial-gradient(circle at 5% 60%, var(--ambient-2), transparent 35%),
+    linear-gradient(160deg, var(--ambient-3) 0%, var(--ambient-4) 100%);
   --topbar-bg: linear-gradient(180deg, #1f1e26, #17161d);
   --font-head: "Fraunces", Georgia, "Times New Roman", serif;
 }
@@ -250,10 +276,17 @@ body {
 }
 #app { display: flex; height: 100vh; min-height: 0; }
 
-/* ---- sidebar ---- */
+/* ---- frosted layering (report-styling §5) ----
+   Panels are translucent scrims over the body's ambient gradient, so
+   the tricolor shows through in layers (deepest for side navs, most
+   solid for bars). Deliberately no backdrop-filter: what sits beneath
+   is a smooth gradient, and blur is costly on the forced
+   software-rendering path. Surfaces that float over *content* (queue
+   drawer, menus, modals) stay opaque — those are the candidates for a
+   measured, opt-in frost later. */
 #sidebar {
   width: 292px; min-width: 240px;
-  background: var(--bg-deep);
+  background: color-mix(in srgb, var(--bg-deep) 55%, transparent);
   border-right: 1px solid var(--border);
   display: flex; flex-direction: column;
   padding: 16px 12px;
@@ -674,21 +707,21 @@ code { background: var(--bg-sunken); padding: 1px 6px; border-radius: 6px; }
 .fields input.touched { border-color: var(--warn); }
 .fields .note { font-size: 11px; color: var(--muted); min-width: 60px; }
 
-#statusbar { padding: 8px 20px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); background: var(--bg-deep); }
+#statusbar { padding: 8px 20px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); background: color-mix(in srgb, var(--bg-deep) 78%, transparent); }
 
 /* ---- Now playing sidebar (manager mode, view-only) ---- */
 #queueside { flex: 0 0 auto; min-width: 0; display: flex; }
 #queueside[hidden] { display: none; }
 #qs-collapsed {
   writing-mode: vertical-rl; padding: 12px 6px; cursor: pointer;
-  background: var(--bg-deep); border-left: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg-deep) 62%, transparent); border-left: 1px solid var(--border);
   color: var(--muted); font-size: 12px; letter-spacing: 1px;
   transition: color .12s ease;
 }
 #qs-collapsed:hover { color: var(--fg); }
 #qs-panel {
   width: 240px; display: flex; flex-direction: column;
-  background: var(--bg-deep); border-left: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg-deep) 62%, transparent); border-left: 1px solid var(--border);
   padding: 10px 12px; gap: 6px; overflow: hidden;
 }
 .qs-head { display: flex; align-items: center; justify-content: space-between; }
@@ -799,7 +832,8 @@ body[data-mode="player"] #app { display: none; }
 
 #p-nav {
   width: 230px; flex: 0 0 auto; display: flex; flex-direction: column;
-  gap: 12px; padding: 16px 14px; background: var(--bg-deep);
+  gap: 12px; padding: 16px 14px;
+  background: color-mix(in srgb, var(--bg-deep) 55%, transparent);
   border-right: 1px solid var(--border); overflow: auto;
 }
 #p-navbtns { display: flex; flex-direction: column; gap: 2px; }
@@ -888,7 +922,8 @@ body[data-mode="player"] #app { display: none; }
 /* now-playing bar */
 #p-np {
   display: flex; align-items: center; gap: 12px; padding: 10px 16px;
-  border-top: 1px solid var(--border); background: var(--bg-deep);
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg-deep) 78%, transparent);
 }
 #p-np[hidden] { display: none; }
 .p-np-artbtn {
@@ -971,8 +1006,13 @@ body[data-pfull="1"] #p-full {
   display: flex;
   z-index: 1;
   /* opaque: #p-full-left has no background of its own, and the library
-     overlay (pfull-anim) must be covered as the pane rises */
-  background: var(--bg);
+     overlay (pfull-anim) must be covered as the pane rises. The
+     fullscreen view leans into the ambient colors (owner decision,
+     report-styling §5.8): larger, stronger radials than the shell. */
+  background:
+    radial-gradient(circle at 75% 20%, var(--ambient-1), transparent 55%),
+    radial-gradient(circle at 10% 70%, var(--ambient-2), transparent 45%),
+    linear-gradient(160deg, var(--ambient-3) 0%, var(--bg-deep) 100%);
   /* promote to its own compositor layer from the first frame so the
      slide never runs on the janky main thread */
   will-change: transform;
@@ -1026,7 +1066,8 @@ body[data-pfull="1"] #p-full.closing { animation: pfull-out .24s ease forwards; 
 }
 #p-full-right {
   flex: 1; min-width: 0; display: flex; flex-direction: column;
-  border-left: 1px solid var(--border); background: var(--bg-deep);
+  border-left: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg-deep) 62%, transparent);
 }
 .p-full-tabs { display: flex; gap: 4px; padding: 12px 14px 6px; }
 .p-fulltab {
@@ -1107,7 +1148,9 @@ body[data-pfull="1"] #p-queue { display: none; }
 .qv-x:hover { color: var(--danger-text); background: var(--danger-soft); }
 
 /* ---- queue popout window ---- */
-body.popout-body { margin: 0; background: var(--bg-deep); color: var(--fg); font: 13px/1.45 -apple-system, "Segoe UI", system-ui, Roboto, sans-serif; }
+/* the popout's own body is the window's root surface — it paints the
+   same ambient gradient as the main window, panels above stay clear */
+body.popout-body { margin: 0; background: var(--body-bg); color: var(--fg); font: 13px/1.45 -apple-system, "Segoe UI", system-ui, Roboto, sans-serif; }
 #popout { display: flex; flex-direction: column; height: 100vh; padding: 10px 12px; gap: 8px; }
 #qo-head { display: flex; align-items: center; justify-content: space-between; }
 .qo-headbtns { display: flex; gap: 2px; }
