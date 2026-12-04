@@ -186,9 +186,22 @@ duplicate sampling. Its washes come from the same token changes.
    `backdrop-filter` frost would apply to (owner: washes now, frost
    later if wanted). Verified by computed tokens and screenshots in all
    four themes.
-2. **Stage 2 — extraction + transitions**: `renderer/ambient.js`,
-   `@property` crossfade, settings (toggle + count), idle fallback,
-   sampling hooks, unit tests.
+2. **Stage 2 — extraction + transitions** — **done 2026-12-04**:
+   `renderer/ambient.js` (pure core: quantized histogram → distinct-hue
+   greedy picks at ≥30° hue distance → band clamp per theme, grayscale
+   art keeps its neutrality, padding pads with desaturated variants of
+   the first pick); injected per-slot by `applyAmbient` (count controls
+   how many slots go inline; session end/no art clears to the theme's
+   fallback); sampled once per track change in player-ui's engine hook
+   with a race guard and a per-art cache, also re-clamped on theme
+   changes (`updateAmbientForTheme`); smooth crossfade via four
+   registered `@property { syntax: '<color>' }` tokens transitioning on
+   `html` (instant under reduced-motion). Settings: the Appearance
+   block gains the ambient toggle (default on) + a colours-to-derive
+   select (1–3, default 3), same live-preview/Cancel flow. 7 unit
+   tests; end-to-end verified against the real app with a real temp
+   library (tokens injected on play with the art's hue family, cleared
+   on stop, count honoured, toggle honoured, transition registered).
 3. **Stage 3 — accent-follows-art** (default off), popout relay of the
    derived triple, and the optional magma-lamp drift.
 

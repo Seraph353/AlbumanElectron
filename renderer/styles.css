@@ -4,6 +4,19 @@
    `paper-dark` are ported from moodalike's warm paper look (cream / ink /
    burnt-orange accent with teal secondary); fonts fall back to local
    serifs since Albuman's CSP does not allow remote fonts. */
+
+/* ambient crossfade (report-styling §5.2.4): the ambient tokens are
+   registered as <color> so swapping their inline values (art-derived,
+   Stage 2) transitions the gradients smoothly instead of snapping.
+   Reduced motion: instant swap. Unsupported @property → instant swap. */
+@property --ambient-1 { syntax: '<color>'; inherits: true; initial-value: rgba(0,0,0,0); }
+@property --ambient-2 { syntax: '<color>'; inherits: true; initial-value: rgba(0,0,0,0); }
+@property --ambient-3 { syntax: '<color>'; inherits: true; initial-value: #000000; }
+@property --ambient-4 { syntax: '<color>'; inherits: true; initial-value: #000000; }
+html { transition: --ambient-1 1.2s ease, --ambient-2 1.2s ease, --ambient-3 1.2s ease, --ambient-4 1.2s ease; }
+@media (prefers-reduced-motion: reduce) {
+  html { transition: none; }
+}
 :root {
   --bg: #121212;
   --bg-deep: #0e0e0e;

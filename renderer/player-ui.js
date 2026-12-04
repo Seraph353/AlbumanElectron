@@ -927,6 +927,48 @@ function wirePlayerUI() {
       artFile: t ? trackArtFile(t.path) : null,
     }).catch(() => {});
   }
+  // ---- art-reactive background (report-styling §5, Stage 2) ----
+  // Sample the current track's album art once per track change and hand
+  // the derived tricolor to applyAmbient (renderer.js). Idle/no art →
+  // null clears the injection so the theme's fallback tricolor shows.
+  const ambientColorCache = new Map(); // artFile → unclamped [hex,hex,hex]
+  let ambientToken = 0;
+  async function updateAmbient(t) {
+    const token = ++ambientToken;
+    if (!t) { applyAmbient(null); return; }
+    const hit = findTrackByPath(t.path);
+    const artFile = hit ? (hit.album.art_file || null) : null;
+    if (!artFile) { applyAmbient(null); return; }
+    try {
+      let colors = ambientColorCache.get(artFile);
+      if (!colors) {
+        const data = await api('fs:readImageB64', artFile);
+        const url = imgUrl(data);
+        if (!url) throw new Error('no art url');
+        const img = new Image();
+        img.src = url;
+        await img.decode();
+        const c = document.createElement('canvas');
+        c.width = 32; c.height = 32;
+        const cx = c.getContext('2d');
+        cx.drawImage(img, 0, 0, 32, 32);
+        const fd = cx.getImageData(0, 0, 32, 32);
+        colors = AlbumanAmbient.extract(fd, 3, resolveTheme(state.settings.theme) || 'dark');
+        if (colors) ambientColorCache.set(artFile, colors);
+      }
+      if (token === ambientToken) applyAmbient(colors);
+    } catch {
+      if (token === ambientToken) applyAmbient(null);
+    }
+  }
+  // Theme changes re-clamp to the new band — re-apply from the cache
+  // (cheap; the raw picks are family-independent). Referenced by
+  // applyTheme via a global hook, declared here.
+  window.updateAmbientForTheme = () => {
+    if (!ambientColorCache.size || state.settings.ambient === false) { applyAmbient(null); return; }
+    const s = playerEngine.snapshot();
+    updateAmbient(s.current);
+  };
   // Command dispatcher: the popout's transport/queue actions land here
   // (relayed by main) and are executed on the engine.
   window.albuman.on('popout:cmd', (c) => {
@@ -1031,6 +1073,12 @@ function wirePlayerUI() {
     }
     // bar art reloads once per track change, not per event
     if (ev === 'track') paintBarArt(t);
+    // ambient background follows the track (Stage 2): track change
+    // samples the art; stop/end-of-queue clear the injection (theme
+    // fallback); a restored paused session picks up where it saved
+    if (ev === 'track') updateAmbient(t);
+    else if (ev === 'stop' || ev === 'ended') updateAmbient(null);
+    else if (ev === 'restored') updateAmbient(t);
     // queue panel (stamp guard: rebuild only when the queue actually changed)
     const stamp = `${s.queue.items.length}:${s.queue.pos}:${s.queue.shuffle}:${s.queue.repeat}:${s.queue.seed}`;
     if ((!$p('p-queue').hidden || ev === 'queue') && stamp !== pQueueStamp) {

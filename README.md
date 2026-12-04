@@ -223,7 +223,7 @@ stream-copies (never re-encodes) and verifies the result before publishing.
 
 | File | Purpose |
 |---|---|
-| `settings.json` | last library root, primary shell mode (`primary_mode`: manager/player), default visualizer (`visualizer`), source order + custom sources, choose mode, remux-backup option, worker-thread count, UI theme (`theme`; with `follow_system` on, the choice reduces to the Default/Paper family and the light level follows the OS mode live), accent override (`accent_color`, hex — overrides the theme's accent, derived tints re-derive per theme) (written atomically) |
+| `settings.json` | last library root, primary shell mode (`primary_mode`: manager/player), default visualizer (`visualizer`), source order + custom sources, choose mode, remux-backup option, worker-thread count, UI theme (`theme`; with `follow_system` on, the choice reduces to the Default/Paper family and the light level follows the OS mode live), accent override (`accent_color`, hex — overrides the theme's accent, derived tints re-derive per theme), art-reactive background (`ambient`, default on — the window's tricolor derives from the playing track's art with a smooth crossfade; `ambient_colors`, 1–3, how many colours to derive) (written atomically) |
 | `library_cache-<hash>.json` | one scan cache per library root (version 5: global + per-album signatures, multi-disc `disc` field) — each root reloads instantly between starts; a legacy single `library_cache.json` is migrated on first save |
 | `flaccheck_cache-<hash>.json` | one FLAC check result cache per scanned folder — re-checks only probe new or changed files (reset via Settings) |
 | `http_cache.json` | cached online lookup results (MusicBrainz, LRCLib, Genius — 24 h TTL, capped entries; reset via Settings) |

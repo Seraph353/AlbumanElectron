@@ -237,10 +237,12 @@ What remains, in suggested order:
    follow-system theme, themed scrollbars, keyboard focus ring, unified
    SVG icons and accent-color customization additions. The owner's
    **art-reactive background** is designed (report-styling.md §5) and
-   **Stage 1 is done** (static tricolor in all themes, translucent
-   panel layering, deeper fullscreen wash); owner decisions recorded in
-   §5.8 (ambient on, washes over blur, deeper fullscreen, pale light
-   themes); Stage 2 (art extraction + gradient crossfade) next.
+   **Stage 1 and Stage 2 are done** (static tricolor + panel layering +
+   deeper fullscreen; art extraction with readability bands, per-slot
+   injection, `@property` crossfade, settings — §5.7); owner decisions
+   recorded in §5.8 (ambient on, washes over blur, deeper fullscreen,
+   pale light themes); Stage 3 (accent-follows-art, popout relay,
+   magma-lamp drift) next.
 2. **Watch mode (§5.4 / C12)**: auto-rescan on filesystem events. The
    only remaining Tier A candidate — deferred in earlier passes because
    refresh storms against the app's own writes (art/lyrics/sidecar

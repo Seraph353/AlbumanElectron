@@ -1806,10 +1806,29 @@ function applyTheme(theme) {
   if (t) document.documentElement.dataset.theme = t;
   else delete document.documentElement.dataset.theme;
   applyAccent(t);
+  // Ambient colours re-clamp to the new theme's band (Stage 2 §5.3);
+  // the player-ui hook re-samples from cache — null-safe when idle.
+  if (typeof updateAmbientForTheme === 'function') updateAmbientForTheme();
   // Secondary surfaces follow live theme changes (T1): the queue popout
   // window listens for this and re-syncs its own palette. Fired on every
   // apply (startup, settings preview, commit) — cheap and harmless.
   window.dispatchEvent(new CustomEvent('albuman:theme', { detail: t || 'dark' }));
+}
+// Ambient injection (report-styling §5, Stage 2): sets the art-derived
+// --ambient-* overrides inline on <html>, or clears them so the theme's
+// hardcoded fallback tricolor shows. Count controls how many slots go
+// inline (§5.3); the @property transition crossfades the change.
+function applyAmbient(colors) {
+  const el = document.documentElement;
+  const off = () => AlbumanAmbient.PROPS.forEach(p => el.style.removeProperty(p));
+  if (state.settings.ambient === false || !colors) { off(); return; }
+  const fam = resolveTheme(state.settings.theme) || 'dark';
+  const t = AlbumanAmbient.tokens(colors, fam, state.settings.ambient_colors);
+  if (!t) { off(); return; }
+  AlbumanAmbient.PROPS.forEach((p) => {
+    if (t[p]) el.style.setProperty(p, t[p]);
+    else el.style.removeProperty(p);
+  });
 }
 // OS light/dark flips re-resolve a follow-system theme live (the event
 // also re-syncs the popout through player-ui's relay).
@@ -1884,6 +1903,11 @@ async function openSettings() {
       <input id="s-accent" type="color" value="${/^#[0-9a-fA-F]{6}$/.test(s.accent_color || '') ? s.accent_color : '#1db954'}">
       <button id="s-accent-reset" class="btn mini ghost">Theme default</button>
       <span class="muted">optional — overrides the theme's accent; the tints (hover, soft, line, glow, text ink) re-derive per theme</span>
+    </label>
+    <label class="s-check"><input id="s-ambient" type="checkbox" ${s.ambient === false ? '' : 'checked'}> Art-reactive background (the window's tricolor derives from the playing track's art, crossfading between tracks)</label>
+    <label class="s-check s-threads">Colours to derive from the art:
+      <select id="s-ambient-count">${[1, 2, 3].map(n => `<option value="${n}"${(Number(s.ambient_colors) || 3) === n ? ' selected' : ''}>${n}</option>`).join('')}</select>
+      <span class="muted">fewer colours keep more of the theme's own base visible</span>
     </label>
     <h4 class="s-head">Behaviour</h4>
     <label class="s-check"><input id="s-choose" type="checkbox" ${s.choose_mode ? 'checked' : ''}> Choose mode (pick art per source instead of taking the first hit)</label>
@@ -2051,8 +2075,22 @@ async function openSettings() {
     accentInput.value = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
   };
   themeSel.onchange = () => applyTheme(themeSel.value); // live preview (resolved)
+  // ambient preview: same mutate-and-reapply pattern as the accent —
+  // the count change re-derives token slots, the toggle clears/applies
+  const ambientInput = m.querySelector('#s-ambient');
+  const ambientCount = m.querySelector('#s-ambient-count');
+  ambientInput.onchange = () => {
+    state.settings.ambient = ambientInput.checked;
+    window.updateAmbientForTheme();
+  };
+  ambientCount.onchange = () => {
+    state.settings.ambient_colors = Number(ambientCount.value);
+    window.updateAmbientForTheme();
+  };
   m.querySelector('#m-cancel').onclick = () => {
     state.settings.accent_color = (/^#[0-9a-fA-F]{6}$/.test(s.accent_color || '') ? s.accent_color : undefined);
+    state.settings.ambient = s.ambient !== false; // undo the previews
+    state.settings.ambient_colors = Number(s.ambient_colors) || 3;
     applyTheme(s.theme); // undo the preview
     closeModal();
   };
@@ -2063,6 +2101,8 @@ async function openSettings() {
       theme: themeSel.value,
       follow_system: sysFollow.checked,
       accent_color: accentHex() || null,
+      ambient: ambientInput.checked,
+      ambient_colors: Number(ambientCount.value) || 3,
       choose_mode: m.querySelector('#s-choose').checked,
       remux_keep_backup: m.querySelector('#s-remux-backup').checked,
       worker_threads: clampThreads(Number(m.querySelector('#s-threads').value)),
