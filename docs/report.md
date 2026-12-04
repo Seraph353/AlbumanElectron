@@ -119,6 +119,17 @@ Living review document. Reading order for agents:
   no longer see a launch flash. Spike covers the relay end-to-end (72
   checks; 2 pre-existing focus-quirk failures on master unchanged);
   260/260 tests pass. Remaining: T3–T6 + additions.
+- **Popout never showed** (2026-12-04, user-reported, pre-existing
+  artifact of the popout implementation): under the software-rendering
+  path a hidden `BrowserWindow` may never emit `ready-to-show` (the
+  compositor produces no frame for it until it is shown), so the
+  `ready-to-show → show()` gate left the popout invisible forever while
+  the drawer was already hidden. The show now has a `did-finish-load`
+  fallback (the T2 `backgroundColor` keeps it flash-free); verified with
+  the real `main.js` driven headlessly. Also guarded the popout
+  `closed` handler: during app quit the main window's webContents can
+  already be destroyed while `isDestroyed()` is still false
+  ("Object has been destroyed" at the `popout:closed` send).
 
 ---
 

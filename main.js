@@ -620,12 +620,29 @@ handle('popout:open', () => {
     },
   });
   popoutWindow.loadFile(path.join(__dirname, 'renderer', 'queue-popout.html'));
-  popoutWindow.once('ready-to-show', () => popoutWindow.show());
+  // Show on ready-to-show, with a did-finish-load fallback: under the
+  // software-rendering path a hidden window may never emit
+  // ready-to-show (the compositor produces no frame for it until it is
+  // shown), which left the popout invisible forever while the drawer
+  // was already hidden. The backgroundColor stand-in keeps the fallback
+  // flash-free. Showing the window is what lets ready-to-show fire.
+  const showPopout = () => {
+    if (popoutWindow && !popoutWindow.isDestroyed() && !popoutWindow.isVisible()) {
+      popoutWindow.show();
+    }
+  };
+  popoutWindow.once('ready-to-show', showPopout);
+  popoutWindow.webContents.once('did-finish-load', () => setTimeout(showPopout, 100));
   popoutWindow.on('closed', () => {
     popoutWindow = null;
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('popout:closed', {});
-    }
+    // During app quit the main window's webContents can already be
+    // destroyed even though isDestroyed() is still false — guard both
+    // (user-visible "Object has been destroyed" at this send).
+    try {
+      if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+        mainWindow.webContents.send('popout:closed', {});
+      }
+    } catch {}
   });
   popoutWindow.webContents.on('will-navigate', (e) => e.preventDefault());
   popoutWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
