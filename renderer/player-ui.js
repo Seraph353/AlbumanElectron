@@ -888,7 +888,7 @@ function wirePlayerUI() {
   const withArt = (queue) => (queue.items.length
     ? { ...queue, items: queue.items.map(t => ({ ...t, art: trackArtFile(t.path) })) }
     : queue);
-  function syncPopout(s, ev) {
+  function syncPopout(s, ev, themeOverride) {
     if (!pPoppedOut) return;
     const now = Date.now();
     if (ev === 'time' && now - popoutLastTime < 300) return;
@@ -896,6 +896,12 @@ function wirePlayerUI() {
     api('popout:sync', {
       playing: s.playing, position: s.position, duration: s.duration,
       volume: s.volume, muted: s.muted, queue: withArt(s.queue),
+      // T1: the popout follows the main window's palette (applied on its
+      // own load via settings:get; live changes arrive through the relay).
+      // The override carries the *applied* palette — state.settings only
+      // updates on commit, so a live preview would otherwise sync stale.
+      theme: themeOverride !== undefined ? themeOverride
+        : ((state.settings && state.settings.theme) || 'dark'),
     }).catch(() => {});
   }
   // State reports for main-process consumers (MPRIS). Always published —
@@ -979,6 +985,13 @@ function wirePlayerUI() {
   window.albuman.on('popout:closed', () => {
     pPoppedOut = false;
     if (pQueueOpen) $p('p-queue').hidden = false;
+  });
+  // Live theme changes (T1): applyTheme fires albuman:theme on every
+  // apply (startup, settings preview, cancel-undo) — re-publish a sync so
+  // an open popout follows even while playback is paused (no engine
+  // events). The detail carries the applied palette id ('dark' default).
+  window.addEventListener('albuman:theme', (e) => {
+    if (pPoppedOut) syncPopout(playerEngine.snapshot(), 'theme', e.detail);
   });
 
   playerEngine.on((s, ev, detail) => {

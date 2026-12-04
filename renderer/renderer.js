@@ -1764,6 +1764,10 @@ function applyTheme(theme) {
   const t = THEMES.some(([id]) => id === theme) && theme !== 'dark' ? theme : '';
   if (t) document.documentElement.dataset.theme = t;
   else delete document.documentElement.dataset.theme;
+  // Secondary surfaces follow live theme changes (T1): the queue popout
+  // window listens for this and re-syncs its own palette. Fired on every
+  // apply (startup, settings preview, commit) — cheap and harmless.
+  window.dispatchEvent(new CustomEvent('albuman:theme', { detail: t || 'dark' }));
 }
 function slugForSource(name, taken) {
   const base = String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'source';

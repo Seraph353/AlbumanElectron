@@ -45,6 +45,20 @@ let mainWindow = null;
 // via native dialogs. Everything else is rejected.
 const { setLibraryRoot, underRoot, requireUnderRoot, rememberDialogPath, isDialogPath } = require('./src/trust');
 
+// Launch flash (T2): the window paints the OS default (white) until the
+// first CSS paint, and applyTheme only runs after the async settings
+// IPC — so light/paper users saw a flash at launch. Main reads
+// settings.json itself and hands each window a solid stand-in for the
+// theme's --body-bg as backgroundColor (set before loadFile paints).
+// paper/paper-dark use gradients in CSS; the flat --bg value
+// approximates them. Kept in sync with styles.css's palettes.
+const THEME_BG = {
+  dark: '#121212', light: '#f4f4f5', paper: '#f7f3e8', 'paper-dark': '#17161d',
+};
+function launchBackgroundColor() {
+  return THEME_BG[util.loadSettings().theme] || THEME_BG.dark;
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1280,
@@ -52,6 +66,7 @@ function createWindow() {
     minWidth: 900,
     minHeight: 600,
     title: 'Albuman',
+    backgroundColor: launchBackgroundColor(),
     // Without this the running window falls back to a generic icon
     // (the icon ships inside the package via build.files).
     icon: path.join(__dirname, 'build', 'icon.png'),
@@ -596,6 +611,7 @@ handle('popout:open', () => {
     title: 'Albuman — Queue',
     parent: mainWindow,
     show: false,
+    backgroundColor: launchBackgroundColor(), // T2, same rationale
     icon: path.join(__dirname, 'build', 'icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

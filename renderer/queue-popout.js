@@ -12,6 +12,21 @@ let qoSeeking = false;
 
 const cmd = (op, extra = {}) => window.albuman.invoke('popout:cmd', { op, ...extra }).catch(() => {});
 
+// -- theme (T1): this window paints from the same stylesheet but never
+//    sees the main window's applyTheme — apply the theme itself on load
+//    (settings:get) and follow live changes through the popout:state
+//    relay (the snapshot carries a theme field). Ids mirror the
+//    non-dark entries of renderer.js's THEMES (source of truth).
+const POPOUT_THEMES = ['light', 'paper', 'paper-dark'];
+function qoApplyTheme(theme) {
+  const t = POPOUT_THEMES.includes(theme) ? theme : '';
+  if (t) document.documentElement.dataset.theme = t;
+  else delete document.documentElement.dataset.theme;
+}
+window.albuman.invoke('settings:get').then((r) => {
+  if (r && r.ok) qoApplyTheme(r.result && r.result.theme);
+}).catch(() => {});
+
 // -- transport --
 $qo('qo-play').onclick = () => cmd('toggle');
 $qo('qo-next').onclick = () => cmd('next');
@@ -88,6 +103,7 @@ async function loadNowArt(artFile) {
 let lastArtFile = undefined;
 window.albuman.on('popout:state', (state) => {
   if (!state || !state.queue) return;
+  if (typeof state.theme === 'string') qoApplyTheme(state.theme);
   paint(state);
   const t = state.queue.items[state.queue.pos >= 0 ? state.queue.order[state.queue.pos] : -1];
   const art = t ? t.art : null;

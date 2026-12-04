@@ -109,6 +109,16 @@ Living review document. Reading order for agents:
   `3.0.0`/`4.0.0` tagged after these batches.
 - **Docs** (2026-12-04): [report-styling.md](report-styling.md) —
   styling/theming audit (T1–T6 + proposed additions); report only.
+- **T1/T2 fixed** (2026-12-04, styling workstream): the queue popout
+  themes itself (its own `settings:get` on load + a `theme` field on the
+  `popout:sync` relay; `applyTheme` fires an `albuman:theme` DOM event
+  and player-ui re-syncs, so live preview and Cancel-undo propagate even
+  while paused — no new IPC channel, no preload/trust changes); both
+  windows get a palette-matched `backgroundColor` before first paint
+  (main reads `settings.json` via a `THEME_BG` map) so light/paper users
+  no longer see a launch flash. Spike covers the relay end-to-end (72
+  checks; 2 pre-existing focus-quirk failures on master unchanged);
+  260/260 tests pass. Remaining: T3–T6 + additions.
 
 ---
 
@@ -144,9 +154,10 @@ corpus harness (`node dev/spectral-validation/verify.js`) is green.
 What remains, in suggested order:
 
 1. **Styling pass (T1–T6)** — [report-styling.md](report-styling.md) is
-   the open workstream with its own suggested order; start with T1
-   (popout theming — decided approach in the finding), then T2 (launch
-   flash). Each step is small and independently commit-able.
+   the open workstream with its own suggested order; T1 (popout theming)
+   and T2 (launch flash) are done (2026-12-04) — continue with T3
+   (status semantics) + T4 (inline-style dedup) as one sweep, then
+   T5/T6 token cleanup. Each step is small and independently commit-able.
 2. **Watch mode (§5.4 / C12)**: auto-rescan on filesystem events. The
    only remaining Tier A candidate — deferred in earlier passes because
    refresh storms against the app's own writes (art/lyrics/sidecar

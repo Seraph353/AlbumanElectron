@@ -23,7 +23,9 @@ function check(name, cond, extra) {
 // minimal main-side stubs so the renderer's api() calls resolve
 const wrap = (fn) => async (_e, ...args) => ({ ok: true, result: await fn(...args) });
 let popoutWin = null;
-ipcMain.handle('settings:get', wrap(() => ({})));
+// a non-default theme exercises the T1 plumbing end-to-end (both windows
+// apply it; live changes propagate through the popout:sync relay)
+ipcMain.handle('settings:get', wrap(() => ({ theme: 'paper' })));
 ipcMain.handle('settings:merge', wrap(() => ({})));
 ipcMain.handle('player:loadState', wrap(() => null));
 ipcMain.handle('player:saveState', wrap(() => true));
@@ -182,6 +184,20 @@ app.whenReady().then(async () => {
     const mainPos = await run(`playerEngine.snapshot().queue.pos`);
     check('popout command drives the engine (next)', mainPos === 2, `mainPos=${mainPos}`);
     check('popout repaints after the command (next → T3)', pAfter.title === 'T3', pAfter.title);
+
+    // theme (T1): the popout applies the settings theme itself on load
+    // (settings:get) and follows live applyTheme changes through the
+    // popout:sync relay's theme field
+    const popTheme1 = await popoutWin.webContents.executeJavaScript(
+      `document.documentElement.dataset.theme || 'dark'`, true);
+    check('popout applies its own theme from settings:get', popTheme1 === 'paper', popTheme1);
+    await run(`applyTheme('light');`);
+    await new Promise(r => setTimeout(r, 400));
+    const popTheme2 = await popoutWin.webContents.executeJavaScript(
+      `document.documentElement.dataset.theme || 'dark'`, true);
+    check('popout follows a live theme change (sync theme field)', popTheme2 === 'light', popTheme2);
+    await run(`applyTheme('paper');`); // restore the settings palette
+    await new Promise(r => setTimeout(r, 300));
 
     // reattach: popout closes → popout:closed → drawer flag resets
     await popoutWin.webContents.executeJavaScript(`document.getElementById('qo-reattach').click();`, true);
