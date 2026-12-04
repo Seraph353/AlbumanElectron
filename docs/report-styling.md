@@ -138,6 +138,17 @@ that is more intrusive. Owner explicitly wants a design pass before code.
   live theme preview applies before commit, and clamping against the
   stored value re-injected the previous family, breaking light themes
   mid-playback). `applyTheme` passes the applied id to the re-clamp hook.
+- **Boot flash** (owner report 2026-12-04: light mode "starts partially
+  dark then fades to light" — the page's first paint rendered the
+  default dark palette's fallback tricolor until the async settings IPC
+  applied the real theme, and Stage 2's `@property` transition turned
+  the palette switch into a visible fade). Fix: main resolves the
+  concrete palette id (follow-system aware) and passes it as a query
+  parameter on both `loadFile` calls; `renderer/boot-theme.js` (loaded
+  before the stylesheet) pins `[data-theme]` synchronously, so the
+  first paint is already correct and the renderer's later `applyTheme`
+  sets the same id — no transition, no flash. Verified: at dom-ready
+  the computed ambient is already the light fallback.
 - Padding: if fewer distinct colors are found than the user's count, pad
   with neutralized (desaturated, band-clamped) variants of the first pick
   rather than theme defaults — keeps the set feeling coherent.

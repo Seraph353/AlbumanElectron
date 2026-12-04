@@ -58,13 +58,20 @@ const THEME_BG = {
   dark: '#121212', light: '#f4f4f5', paper: '#f7f3e8', 'paper-dark': '#17161d',
 };
 function launchBackgroundColor() {
+  return THEME_BG[bootThemeId()] || THEME_BG.dark;
+}
+// The resolved concrete palette id for boot: passed to the pages as a
+// query parameter so boot-theme.js can pin [data-theme] before the
+// stylesheet's first paint (otherwise the page paints the default dark
+// palette and crossfades to light — the startup flash the owner saw).
+function bootThemeId() {
   const s = util.loadSettings();
   let t = s.theme || 'dark';
   if (s.follow_system) {
     const dark = nativeTheme.shouldUseDarkColors;
     t = t === 'paper' ? (dark ? 'paper-dark' : 'paper') : (dark ? 'dark' : 'light');
   }
-  return THEME_BG[t] || THEME_BG.dark;
+  return THEME_BG[t] ? t : 'dark';
 }
 
 function createWindow() {
@@ -84,7 +91,7 @@ function createWindow() {
       nodeIntegration: false,
     },
   });
-  mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'), { query: { theme: bootThemeId() } });
   if (process.argv.includes('--dev')) mainWindow.webContents.openDevTools();
   // The window loads one local file and never navigates; anything else
   // (dragged links, window.open) is denied outright.
@@ -627,7 +634,7 @@ handle('popout:open', () => {
       nodeIntegration: false,
     },
   });
-  popoutWindow.loadFile(path.join(__dirname, 'renderer', 'queue-popout.html'));
+  popoutWindow.loadFile(path.join(__dirname, 'renderer', 'queue-popout.html'), { query: { theme: bootThemeId() } });
   // Show on ready-to-show, with a did-finish-load fallback: under the
   // software-rendering path a hidden window may never emit
   // ready-to-show (the compositor produces no frame for it until it is
